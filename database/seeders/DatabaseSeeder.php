@@ -2,32 +2,25 @@
 
 namespace Database\Seeders;
 
+use App\Models\SmsTemplate;
 use App\Models\User;
-// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    /**
-     * Seed the application's database.
-     */
     public function run(): void
     {
-        // Call the AdminUserSeeder to create an admin user
-        $this->call([
-            AdminUserSeeder::class,
-            RolesAndPermissionsSeeder::class,
-            AcademicYearSeeder::class,
-            SemesterSeeder::class,
-            SettingsTableSeeder::class,
-            BasicSchoolSeeder::class,
-        ]);
+        User::firstOrCreate(
+            ['email' => env('ADMIN_EMAIL', 'admin@bulksms.test')],
+            ['name' => 'Administrator', 'password' => env('ADMIN_PASSWORD', 'ChangeMe123!')]
+        );
 
-        // Create a test user
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-            'role' => 'admin',
-        ]);
+        if (SmsTemplate::count() === 0) {
+            SmsTemplate::insert([
+                ['title' => 'General notice', 'body' => 'Dear {name}, we would like to inform you that ', 'created_at' => now(), 'updated_at' => now()],
+                ['title' => 'Reminder', 'body' => 'Hello {first_name}, this is a friendly reminder about ', 'created_at' => now(), 'updated_at' => now()],
+                ['title' => 'Thank you', 'body' => 'Thank you {first_name} for your support. We appreciate you.', 'created_at' => now(), 'updated_at' => now()],
+            ]);
+        }
     }
 }

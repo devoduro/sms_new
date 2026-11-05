@@ -1,0 +1,244 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Setting;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * Thin wrapper around the mNotify (BMS) REST API: https://developer.mnotify.com
+ *
+ *   POST /sms/quick          send one message to many numbers
+ *   GET  /balance/sms        SMS credit balance
+ *   POST /senderid/register  request a sender ID
+ *   POST /senderid/status    check a sender ID
+ *   GET  /campaign/{id}      delivery report of a send
+ *
+ * In "sandbox" mode (Settings) nothing leaves this server: sends are simulated so the app can be
+ * demoed and tested without spending credits.
+ */
+class MNotifyClient
+{
+    public function isSandbox(): bool
+    {
+        return Setting::get('sandbox_mode', '1') === '1';
+    }
+
+    public function apiKey(): ?string
+    {
+        return Setting::get('mnotify_api_key') ?: config('services.mnotify.api_key') ?: null;
+    }
+
+    public function hasKey(): bool
+    {
+        return (bool) $this->apiKey();
+    }
+
+    private function url(string $path): string
+    {
+        return rtrim(config('services.mnotify.base_url'), '/') . '/' . ltrim($path, '/') . '?key=' . urlencode((string) $this->apiKey());
+    }
+
+    /** @return array{ok: bool, sms: ?int, bonus: ?int, error: ?string} */
+    public function balance(bool $fresh = false): array
+    {
+        if (!$this->hasKey()) {
+            return ['ok' => false, 'sms' => null, 'bonus' => null, 'error' => 'No mNotify API key set.'];
+        }
+        if ($fresh) {
+            Cache::forget('mnotify.balance');
+        }
+
+        return Cache::remember('mnotify.balance', 60, function () {
+            try {
+                $r = Http::timeout(20)->acceptJson()->get($this->url('balance/sms'));
+                $j = $r->json() ?? [];
+                if (($j['status'] ?? '') === 'success') {
+                    return ['ok' => true, 'sms' => (int) ($j['balance'] ?? 0), 'bonus' => (int) ($j['bonus'] ?? 0), 'error' => null];
+                }
+
+                return ['ok' => false, 'sms' => null, 'bonus' => null, 'error' => $j['message'] ?? "mNotify replied HTTP {$r->status()}"];
+            } catch (Throwable $e) {
+                return ['ok' => false, 'sms' => null, 'bonus' => null, 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
+            }
+        });
+    }
+
+    /**
+     * Send several batches (each: one message text to a list of numbers), a few at a time.
+     *
+     * @param  array<int, array{recipients: string[], message: string, sender: string}>  $batches
+     * @return array<int, array{ok: bool, ref: ?string, accepted: ?array, error: ?string}>
+     */
+    public function sendBatches(array $batches): array
+    {
+        if ($this->isSandbox()) {
+            return array_map(fn () => ['ok' => true, 'ref' => 'SBX-' . Str::upper(Str::random(8)), 'accepted' => null, 'error' => null], $batches);
+        }
+        if (!$this->hasKey()) {
+            return array_map(fn () => ['ok' => false, 'ref' => null, 'accepted' => null, 'error' => 'No mNotify API key set (Settings).'], $batches);
+        }
+
+        $results = [];
+        foreach (array_chunk($batches, 8, true) as $chunk) {
+            $responses = Http::pool(function (Pool $pool) use ($chunk) {
+                foreach ($chunk as $i => $b) {
+                    $pool->as((string) $i)->timeout(90)->acceptJson()->asJson()->post($this->url('sms/quick'), [
+                        'recipient' => array_values($b['recipients']),
+                        'sender' => $b['sender'],
+                        'message' => $b['message'],
+                        'is_schedule' => false,
+                        'schedule_date' => '',
+                    ]);
+                }
+            });
+            foreach ($chunk as $i => $b) {
+                $results[$i] = $this->parseSend($responses[(string) $i] ?? null);
+            }
+        }
+        Cache::forget('mnotify.balance');
+
+        return $results;
+    }
+
+    private function parseSend($response): array
+    {
+        if (!$response instanceof Response) {
+            $msg = $response instanceof ConnectionException ? $response->getMessage() : 'no response';
+
+            return ['ok' => false, 'ref' => null, 'accepted' => null, 'error' => 'Could not reach mNotify: ' . Str::limit($msg, 120)];
+        }
+
+        $j = $response->json() ?? [];
+        $code = (string) ($j['code'] ?? '');
+        if (($j['status'] ?? '') === 'success' || $code === '2000') {
+            $summary = $j['summary'] ?? [];
+            $accepted = isset($summary['numbers_sent']) && is_array($summary['numbers_sent'])
+                ? array_map(fn ($n) => preg_replace('/\D/', '', (string) $n), $summary['numbers_sent']) : null;
+
+            return ['ok' => true, 'ref' => (string) ($summary['_id'] ?? $summary['message_id'] ?? '') ?: null, 'accepted' => $accepted, 'error' => null];
+        }
+
+        Log::warning('mNotify send failed', ['http' => $response->status(), 'body' => Str::limit($response->body(), 500)]);
+
+        return ['ok' => false, 'ref' => null, 'accepted' => null, 'error' => $this->describeError($code, $j['message'] ?? null, $response->status())];
+    }
+
+    private function describeError(string $code, ?string $message, int $http): string
+    {
+        $known = [
+            '1000' => 'Invalid mNotify API key.',
+            '1002' => 'mNotify could not send the message.',
+            '1003' => 'Not enough SMS credit. Top up your mNotify account.',
+            '1004' => 'Invalid phone number.',
+            '1005' => 'Invalid phone number.',
+            '1006' => 'Invalid or unapproved sender ID.',
+            '1008' => 'Message is empty.',
+        ];
+
+        return $known[$code] ?? ($message ?: "mNotify replied HTTP {$http}");
+    }
+
+    /** @return array{ok: bool, error: ?string} */
+    public function registerSender(string $name, string $purpose): array
+    {
+        if ($this->isSandbox()) {
+            return ['ok' => true, 'error' => null];
+        }
+        if (!$this->hasKey()) {
+            return ['ok' => false, 'error' => 'No mNotify API key set (Settings).'];
+        }
+        try {
+            $r = Http::timeout(30)->acceptJson()->asJson()->post($this->url('senderid/register'), ['sender_name' => $name, 'purpose' => $purpose]);
+            $j = $r->json() ?? [];
+            if (($j['status'] ?? '') === 'success' || (string) ($j['code'] ?? '') === '2000') {
+                return ['ok' => true, 'error' => null];
+            }
+
+            return ['ok' => false, 'error' => $j['message'] ?? "mNotify replied HTTP {$r->status()}"];
+        } catch (Throwable $e) {
+            return ['ok' => false, 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
+        }
+    }
+
+    /** @return array{ok: bool, status: ?string, error: ?string}  status: pending|approved|rejected */
+    public function senderStatus(string $name): array
+    {
+        if ($this->isSandbox()) {
+            return ['ok' => true, 'status' => 'approved', 'error' => null];
+        }
+        if (!$this->hasKey()) {
+            return ['ok' => false, 'status' => null, 'error' => 'No mNotify API key set (Settings).'];
+        }
+        try {
+            $r = Http::timeout(30)->acceptJson()->asJson()->post($this->url('senderid/status'), ['sender_name' => $name]);
+            $j = $r->json() ?? [];
+            $raw = $j['summary']['status'] ?? $j['data']['status'] ?? $j['sender_status'] ?? $j['summary'] ?? $j['message'] ?? '';
+            $raw = Str::lower(is_array($raw) ? json_encode($raw) : (string) $raw);
+
+            $status = match (true) {
+                str_contains($raw, 'approv') => 'approved',
+                str_contains($raw, 'reject'), str_contains($raw, 'declin'), str_contains($raw, 'denied') => 'rejected',
+                str_contains($raw, 'pend'), str_contains($raw, 'review'), str_contains($raw, 'hold') => 'pending',
+                default => null,
+            };
+
+            return $status
+                ? ['ok' => true, 'status' => $status, 'error' => null]
+                : ['ok' => false, 'status' => null, 'error' => $j['message'] ?? "Unexpected mNotify reply (HTTP {$r->status()})"];
+        } catch (Throwable $e) {
+            return ['ok' => false, 'status' => null, 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Delivery report for one send. Returns phone => 'delivered'|'failed'|'pending'.
+     *
+     * @return array{ok: bool, statuses: array<string,string>, error: ?string}
+     */
+    public function deliveryReport(string $ref, array $phones = []): array
+    {
+        if (str_starts_with($ref, 'SBX-')) {
+            return ['ok' => true, 'statuses' => array_fill_keys($phones, 'delivered'), 'error' => null];
+        }
+        if (!$this->hasKey()) {
+            return ['ok' => false, 'statuses' => [], 'error' => 'No mNotify API key set (Settings).'];
+        }
+        try {
+            $r = Http::timeout(30)->acceptJson()->get($this->url('campaign/' . urlencode($ref)));
+            $j = $r->json() ?? [];
+            $rows = $j['report'] ?? $j['data'] ?? $j['summary']['report'] ?? null;
+            if (!is_array($rows)) {
+                return ['ok' => false, 'statuses' => [], 'error' => $j['message'] ?? "No report available yet (HTTP {$r->status()})"];
+            }
+
+            $out = [];
+            foreach ($rows as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $phone = preg_replace('/\D/', '', (string) ($row['recipient'] ?? $row['phone'] ?? $row['to'] ?? $row['number'] ?? ''));
+                $st = Str::lower((string) ($row['status'] ?? ''));
+                if ($phone === '') {
+                    continue;
+                }
+                $out[$phone] = match (true) {
+                    str_contains($st, 'undeliv'), str_contains($st, 'fail'), str_contains($st, 'reject'), str_contains($st, 'expire'), str_contains($st, 'not deliv') => 'failed',
+                    str_contains($st, 'deliv') => 'delivered',
+                    default => 'pending',
+                };
+            }
+
+            return ['ok' => true, 'statuses' => $out, 'error' => null];
+        } catch (Throwable $e) {
+            return ['ok' => false, 'statuses' => [], 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
+        }
+    }
+}

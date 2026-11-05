@@ -2,46 +2,40 @@
 
 namespace App\Providers;
 
-use App\Models\Setting;
-use App\Support\Greeting;
-use Illuminate\Auth\Notifications\ResetPassword;
-use Illuminate\Notifications\Messages\MailMessage;
+use App\Models\Campaign;
+use App\Models\SenderId;
+use App\Services\MNotifyClient;
+use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     public function register(): void
     {
-        // Everything that asks for the SMS service gets whichever gateway SMS_PROVIDER names
-        // (SpesoSmsService extends PastechSmsService, so existing type-hints keep working).
-        $this->app->bind(
-            \App\Services\PastechSmsService::class,
-            fn () => config('services.sms_provider') === 'speso'
-                ? new \App\Services\SpesoSmsService()
-                : new \App\Services\PastechSmsService()
-        );
+        $this->app->singleton(MNotifyClient::class);
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
-        // Staff password-reset email, in the school's name rather than the framework default.
-        ResetPassword::toMailUsing(function ($user, string $token) {
-            $school = Setting::get('institution_name', config('app.name'));
-            $url = route('password.reset', ['token' => $token, 'email' => $user->getEmailForPasswordReset()]);
+        Paginator::defaultView('partials.pagination');
 
-            return (new MailMessage)
-                ->subject("Reset your {$school} portal password")
-                ->greeting('Hello ' . Greeting::shortName($user->name) . ',')
-                ->line('We received a request to reset the password for your staff account.')
-                ->action('Choose a new password', $url)
-                ->line('This link expires in 60 minutes. If you did not ask for a reset, you can ignore this email — your password will not change.')
-                ->salutation("— {$school}");
+        // Balance, sandbox flag and sidebar badges: computed once per request, shared with the
+        // layout and with the pages that show them too.
+        $shared = null;
+        View::composer(['layouts.app', 'dashboard', 'send.*', 'settings.*'], function ($view) use (&$shared) {
+            $shared ??= (function () {
+                $client = app(MNotifyClient::class);
+
+                return [
+                    'balance' => $client->hasKey() ? $client->balance() : null,
+                    'sandbox' => $client->isSandbox(),
+                    'scheduledCount' => Schema::hasTable('campaigns') ? Campaign::where('status', 'scheduled')->count() : 0,
+                    'pendingSenders' => Schema::hasTable('sender_ids') ? SenderId::where('status', 'pending')->count() : 0,
+                ];
+            })();
+            $view->with($shared);
         });
     }
 }

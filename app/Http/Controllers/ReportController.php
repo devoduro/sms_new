@@ -2,56 +2,50 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ClassGroup;
-use App\Models\Semester;
-use App\Services\TerminalReportService;
+use App\Models\Campaign;
+use App\Models\Message;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
-/**
- * School-wide academic performance for a term: each class's average and top pupils, and
- * the average in every subject, so the head teacher can see where attention is needed.
- */
+/** "SMS Graphical Report": daily volume and the last campaigns. */
 class ReportController extends Controller
 {
-    public function index(Request $request)
+    public function __invoke(Request $request)
     {
-        $terms = Semester::with('academicYear')->get()
-            ->sortByDesc(fn ($t) => [$t->academicYear?->start_date?->timestamp ?? 0, $t->semester_number])
-            ->values();
-        $term = $request->filled('semester_id')
-            ? $terms->firstWhere('id', (int) $request->semester_id)
-            : ($terms->firstWhere('is_current', true) ?? $terms->first());
-
-        $classes = collect();
-
-        if ($term) {
-            $classes = ClassGroup::with('classTeacher')->orderBy('level')->orderBy('name')->get()
-                ->map(function (ClassGroup $classGroup) use ($term) {
-                    $data = TerminalReportService::forClass($classGroup, $term);
-                    $scored = $data['pupils']->filter(fn ($p) => $p['average'] !== null);
-
-                    $subjectAverages = $data['subjects']->map(function ($subject) use ($data) {
-                        $totals = $data['pupils']->map(fn ($p) => $p['rows']->firstWhere('subject.id', $subject->id)['total'] ?? null)->filter(fn ($t) => $t !== null);
-
-                        return [
-                            'subject' => $subject,
-                            'average' => $totals->count() ? round($totals->avg(), 1) : null,
-                            'count' => $totals->count(),
-                        ];
-                    })->filter(fn ($s) => $s['average'] !== null)->sortByDesc('average')->values();
-
-                    return [
-                        'class' => $classGroup,
-                        'roll' => $data['roll'],
-                        'scored' => $scored->count(),
-                        'average' => $scored->count() ? round($scored->avg('average'), 1) : null,
-                        'top' => $scored->sortBy('position')->take(3)->values(),
-                        'subjects' => $subjectAverages,
-                        'passRate' => $scored->count() ? round($scored->filter(fn ($p) => $p['average'] >= 50)->count() / $scored->count() * 100) : null,
-                    ];
-                });
+        $to = $request->filled('to') ? Carbon::parse($request->query('to'))->endOfDay() : now()->endOfDay();
+        $from = $request->filled('from') ? Carbon::parse($request->query('from'))->startOfDay() : $to->copy()->subDays(13)->startOfDay();
+        if ($from->gt($to) || $from->diffInDays($to) > 366) {
+            $from = $to->copy()->subDays(13)->startOfDay();
         }
 
-        return view('reports.index', compact('terms', 'term', 'classes'));
+        $rows = Message::query()
+            ->whereBetween('created_at', [$from, $to])
+            ->selectRaw('DATE(created_at) d, status, COUNT(*) n')
+            ->groupBy('d', 'status')
+            ->get()
+            ->groupBy('d');
+
+        $labels = $delivered = $submitted = $failed = [];
+        for ($day = $from->copy(); $day->lte($to); $day->addDay()) {
+            $key = $day->toDateString();
+            $labels[] = $day->format('d M');
+            $r = ($rows[$key] ?? collect())->pluck('n', 'status');
+            $delivered[] = (int) ($r['delivered'] ?? 0);
+            $submitted[] = (int) ($r['submitted'] ?? 0);
+            $failed[] = (int) ($r['failed'] ?? 0);
+        }
+
+        return view('reports.index', [
+            'from' => $from,
+            'to' => $to,
+            'chart' => compact('labels', 'delivered', 'submitted', 'failed'),
+            'campaigns' => Campaign::whereBetween('created_at', [$from, $to])->latest()->limit(10)->get(),
+            'totals' => [
+                'messages' => array_sum($delivered) + array_sum($submitted) + array_sum($failed),
+                'delivered' => array_sum($delivered),
+                'failed' => array_sum($failed),
+                'credits' => (int) Campaign::whereBetween('created_at', [$from, $to])->where('is_test', false)->sum('total_credits'),
+            ],
+        ]);
     }
 }

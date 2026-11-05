@@ -1,0 +1,200 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Campaign;
+use App\Models\Contact;
+use App\Models\Message;
+use App\Support\Phone;
+use App\Support\Sms;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
+
+/**
+ * Turns a list of recipients into a campaign and pushes it through mNotify.
+ * Identical message texts are sent as one bulk request (up to 500 numbers each).
+ */
+class SmsDispatcher
+{
+    private const BATCH_SIZE = 500;
+
+    public function __construct(private MNotifyClient $client)
+    {
+    }
+
+    /**
+     * @param  Collection<int, array{phone: string, name: ?string, body: string, contact_id: ?int}>  $rows
+     */
+    public function createCampaign(array $attrs, Collection $rows, ?\DateTimeInterface $scheduleAt = null): Campaign
+    {
+        $campaign = Campaign::create($attrs + [
+            'status' => $scheduleAt ? 'scheduled' : 'draft',
+            'scheduled_at' => $scheduleAt,
+            'is_test' => $this->client->isSandbox(),
+            'user_id' => auth()->id(),
+        ]);
+
+        foreach ($rows->chunk(500) as $chunk) {
+            Message::insert($chunk->map(fn ($r) => [
+                'campaign_id' => $campaign->id,
+                'contact_id' => $r['contact_id'] ?? null,
+                'name' => $r['name'] ?? null,
+                'phone' => $r['phone'],
+                'body' => $r['body'],
+                'parts' => max(1, Sms::parts($r['body'])),
+                'status' => 'pending',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ])->all());
+        }
+        $campaign->refreshCounts();
+
+        return $campaign;
+    }
+
+    public function dispatch(Campaign $campaign): Campaign
+    {
+        set_time_limit(0);
+
+        $campaign->update(['status' => 'sending', 'is_test' => $this->client->isSandbox(), 'error' => null]);
+        $pending = $campaign->messages()->where('status', 'pending')->get();
+
+        // One batch per distinct message text.
+        $batches = [];
+        $owners = [];
+        foreach ($pending->groupBy('body') as $body => $group) {
+            foreach ($group->chunk(self::BATCH_SIZE) as $chunk) {
+                $batches[] = ['recipients' => $chunk->pluck('phone')->all(), 'message' => (string) $body, 'sender' => (string) $campaign->sender_id];
+                $owners[] = $chunk;
+            }
+        }
+
+        $results = $batches ? $this->client->sendBatches($batches) : [];
+
+        foreach ($results as $i => $res) {
+            foreach ($owners[$i] as $msg) {
+                $accepted = $res['ok'] && ($res['accepted'] === null || in_array($msg->phone, $res['accepted'], true));
+                $msg->update($accepted
+                    ? ['status' => 'submitted', 'provider_ref' => $res['ref'], 'sent_at' => now(), 'error' => null]
+                    : ['status' => 'failed', 'error' => $res['ok'] ? 'Rejected by mNotify (invalid number?)' : $res['error']]);
+            }
+        }
+
+        $campaign->refreshCounts();
+        $campaign->refresh();
+
+        $firstError = $campaign->messages()->where('status', 'failed')->value('error');
+        $campaign->update([
+            'sent_at' => now(),
+            'status' => match (true) {
+                $campaign->failed_count === 0 => 'completed',
+                $campaign->submitted_count === 0 => 'failed',
+                default => 'partial',
+            },
+            'error' => $firstError ? Str::limit($firstError, 250) : null,
+        ]);
+
+        return $campaign;
+    }
+
+    /** Pull delivery results from mNotify into the message rows. */
+    public function refreshDelivery(Campaign $campaign): ?string
+    {
+        $error = null;
+        $refs = $campaign->messages()->whereIn('status', ['submitted'])->whereNotNull('provider_ref')->distinct()->pluck('provider_ref');
+
+        foreach ($refs as $ref) {
+            $phones = $campaign->messages()->where('provider_ref', $ref)->where('status', 'submitted')->pluck('phone')->all();
+            $report = $this->client->deliveryReport($ref, $phones);
+            if (!$report['ok']) {
+                $error = $report['error'];
+                continue;
+            }
+            foreach ($report['statuses'] as $phone => $status) {
+                if ($status === 'pending') {
+                    continue;
+                }
+                $campaign->messages()->where('provider_ref', $ref)->where('phone', $phone)->where('status', 'submitted')->update(
+                    $status === 'delivered'
+                        ? ['status' => 'delivered', 'delivered_at' => now()]
+                        : ['status' => 'failed', 'error' => 'Not delivered (network report)']
+                );
+            }
+        }
+        $campaign->refreshCounts();
+
+        return $error;
+    }
+
+    /** Send campaigns whose scheduled time has arrived. Returns how many were started. */
+    public function runDue(): int
+    {
+        $due = Campaign::where('status', 'scheduled')->where('scheduled_at', '<=', now())->get();
+        foreach ($due as $campaign) {
+            $this->dispatch($campaign);
+        }
+
+        return $due->count();
+    }
+
+    /**
+     * Resolve recipients: contacts from groups, individual contacts and pasted numbers, de-duplicated by phone.
+     *
+     * @return array{rows: Collection, invalid: string[], opted_out: int, duplicates: int}
+     */
+    public function resolveRecipients(string $template, array $groupIds, array $contactIds, string $numbers): array
+    {
+        $byPhone = collect();
+        $optedOut = 0;
+        $duplicates = 0;
+
+        $contacts = Contact::query()
+            ->where(function ($q) use ($groupIds, $contactIds) {
+                if ($groupIds) {
+                    $q->whereHas('groups', fn ($g) => $g->whereIn('contact_groups.id', $groupIds));
+                }
+                if ($contactIds) {
+                    $q->orWhereIn('id', $contactIds);
+                }
+            })
+            ->get();
+
+        if ($groupIds || $contactIds) {
+            foreach ($contacts as $c) {
+                if ($c->is_opted_out) {
+                    $optedOut++;
+                    continue;
+                }
+                $byPhone[$c->phone] = [
+                    'phone' => $c->phone, 'name' => $c->name, 'contact_id' => $c->id,
+                    'body' => Sms::render($template, $c->placeholders()),
+                ];
+            }
+        }
+
+        $invalid = [];
+        foreach (preg_split('/[\s,;]+/', trim($numbers), -1, PREG_SPLIT_NO_EMPTY) as $raw) {
+            $phone = Phone::normalize($raw);
+            if (!$phone) {
+                $invalid[] = $raw;
+                continue;
+            }
+            if ($byPhone->has($phone)) {
+                $duplicates++;
+                continue;
+            }
+            $known = Contact::where('phone', $phone)->first();
+            if ($known?->is_opted_out) {
+                $optedOut++;
+                continue;
+            }
+            $placeholders = $known ? $known->placeholders() : ['phone' => Phone::pretty($phone)];
+            $byPhone[$phone] = [
+                'phone' => $phone, 'name' => $known?->name, 'contact_id' => $known?->id,
+                'body' => Sms::render($template, $placeholders),
+            ];
+        }
+
+        return ['rows' => $byPhone->values(), 'invalid' => $invalid, 'opted_out' => $optedOut, 'duplicates' => $duplicates];
+    }
+}
