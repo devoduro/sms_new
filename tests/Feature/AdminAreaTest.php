@@ -90,8 +90,8 @@ class AdminAreaTest extends TestCase
         foreach (range(1, 25) as $i) {
             $this->makeUser();
         }
-        $this->assertCount(20, $this->get('/admin/users')->viewData('users'));
-        $this->assertCount(6, $this->get('/admin/users?page=2')->viewData('users'));
+        $this->assertCount(10, $this->get('/admin/users')->viewData('users'), 'default is 10 per page');
+        $this->assertCount(6, $this->get('/admin/users?page=3')->viewData('users'), '26 accounts: 10 + 10 + 6');
     }
 
     public function test_a_users_page_shows_their_ledger_orders_and_campaigns(): void

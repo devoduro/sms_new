@@ -7,9 +7,14 @@
         <h1 style="margin-top:4px">{{ $user->name }} @if (!$user->is_active)<span class="badge bad" style="vertical-align:middle">Deactivated</span>@endif</h1>
         <p>{{ $user->email }}@if ($user->phone) · {{ $user->phone }}@endif · joined {{ $user->created_at->format('d M Y') }}</p></div>
     @if ($user->id !== auth()->id())
+      <div class="actions">
+        @if (!$user->isAdmin() && $user->is_active)
+            <form method="post" action="{{ route('admin.users.enter', $user) }}">@csrf<button class="btn primary" type="submit"><i class="bi bi-box-arrow-in-right"></i> Enter account</button></form>
+        @endif
         <form method="post" action="{{ route('admin.users.toggle', $user) }}" data-confirm-title="{{ $user->is_active ? 'Deactivate account' : 'Reactivate account' }}"
               data-confirm="{{ $user->is_active ? 'Deactivate ' . $user->name . '? They are signed out and cannot log in or send.' : 'Reactivate ' . $user->name . '?' }}">
             @csrf<button class="btn {{ $user->is_active ? 'danger' : 'primary' }}" type="submit">{{ $user->is_active ? 'Deactivate' : 'Reactivate' }}</button></form>
+      </div>
     @endif
 </div>
 

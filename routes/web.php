@@ -90,12 +90,19 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('profile', [ProfileController::class, 'edit'])->name('profile');
     Route::post('profile', [ProfileController::class, 'update'])->name('profile.update');
 
+    // Back to the owner account after "Enter Account" (the signed-in user is the customer here, so no admin middleware).
+    Route::post('impersonate/leave', [\App\Http\Controllers\ImpersonationController::class, 'leave'])->name('impersonate.leave');
+
     // Owner-only area
     Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
         Route::get('users', [Admin\UserController::class, 'index'])->name('users.index');
+        Route::get('users/export', [Admin\UserController::class, 'export'])->name('users.export');
         Route::get('users/{user}', [Admin\UserController::class, 'show'])->name('users.show');
         Route::post('users/{user}/credits', [Admin\UserController::class, 'adjust'])->name('users.adjust');
         Route::post('users/{user}/toggle', [Admin\UserController::class, 'toggle'])->name('users.toggle');
+        Route::post('users/{user}/enter', [Admin\UserController::class, 'enter'])->name('users.enter');
+        Route::post('users/{user}/reset-password', [Admin\UserController::class, 'resetPassword'])->name('users.reset-password');
+        Route::delete('users/{user}', [Admin\UserController::class, 'destroy'])->name('users.destroy');
 
         Route::get('orders', [Admin\OrderController::class, 'index'])->name('orders.index');
         Route::post('orders/{order}/verify', [Admin\OrderController::class, 'verify'])->name('orders.verify');

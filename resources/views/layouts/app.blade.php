@@ -11,7 +11,13 @@
     <link rel="stylesheet" href="{{ asset('css/app.css') }}?v={{ filemtime(public_path('css/app.css')) }}">
     @stack('head')
 </head>
-<body>
+<body class="{{ session()->has('impersonator_id') ? 'impersonating' : '' }}">
+@if (session()->has('impersonator_id'))
+    <div class="impersonation-bar">
+        <span><i class="bi bi-person-badge"></i> You are viewing as <b>{{ auth()->user()->name }}</b> ({{ auth()->user()->email }}). Anything you do here happens in their account.</span>
+        <form method="post" action="{{ route('impersonate.leave') }}">@csrf<button type="submit" class="btn sm">Return to my account</button></form>
+    </div>
+@endif
 @php
     $user = auth()->user();
     $isAdmin = $user->isAdmin();
