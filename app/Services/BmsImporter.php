@@ -128,6 +128,16 @@ class BmsImporter
     {
         $added = 0;
         $unknown = [];
+
+        // The account's own list is the best source: every sender ID, with its real status, in one call.
+        try {
+            $r = app(SenderImporter::class)->import($owner);
+            $added = $r['created'];
+            $log("Sender IDs: {$r['created']} added, {$r['updated']} already here ({$r['listed']} on mNotify)");
+        } catch (\RuntimeException) {
+            // list not available: fall back to looking up the names we know about, one by one
+        }
+
         foreach ($names as $name) {
             $name = trim($name);
             if ($name === '' || mb_strlen($name) > 11) {

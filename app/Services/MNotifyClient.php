@@ -193,14 +193,7 @@ class MNotifyClient
 
             if (($j['status'] ?? '') === 'success') {
                 $raw = Str::lower(trim((string) ($j['summary']['status'] ?? '')));
-                $status = match (true) {
-                    $raw === '' => null,
-                    str_contains($raw, 'approv') && !str_contains($raw, 'disapprov') && !str_contains($raw, 'not approv') => 'approved',
-                    str_contains($raw, 'reject'), str_contains($raw, 'declin'), str_contains($raw, 'denied'), str_contains($raw, 'disapprov'), str_contains($raw, 'not approv') => 'rejected',
-                    str_contains($raw, 'hold'), str_contains($raw, 'suspend') => 'on_hold',
-                    str_contains($raw, 'pend'), str_contains($raw, 'review'), str_contains($raw, 'process') => 'pending',
-                    default => null,
-                };
+                $status = self::mapSenderStatus($raw);
 
                 return $status
                     ? ['ok' => true, 'status' => $status, 'error' => null]
@@ -217,6 +210,34 @@ class MNotifyClient
         } catch (Throwable $e) {
             return ['ok' => false, 'status' => null, 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
         }
+    }
+
+    /** mNotify's own wording ("Approved", "Declined", "On Hold"...) -> approved | pending | on_hold | rejected, or null if unknown. */
+    public static function mapSenderStatus(?string $raw): ?string
+    {
+        $raw = Str::lower(trim((string) $raw));
+
+        return match (true) {
+            $raw === '' => null,
+            str_contains($raw, 'approv') && !str_contains($raw, 'disapprov') && !str_contains($raw, 'not approv') => 'approved',
+            str_contains($raw, 'reject'), str_contains($raw, 'declin'), str_contains($raw, 'denied'), str_contains($raw, 'disapprov'), str_contains($raw, 'not approv') => 'rejected',
+            str_contains($raw, 'hold'), str_contains($raw, 'suspend') => 'on_hold',
+            str_contains($raw, 'pend'), str_contains($raw, 'review'), str_contains($raw, 'process') => 'pending',
+            default => null,
+        };
+    }
+
+    /**
+     * Every sender ID on the master account (GET /senderid). Not in the public docs, but the BMS dashboard's
+     * Sender IDs list is built from it. Rows: _id, sender_name, purpose, status, is_otp, otp_url.
+     *
+     * @return array<int, array<string,mixed>>|null null when it could not be read
+     */
+    public function senderList(): ?array
+    {
+        $j = $this->hasKey() ? $this->read('senderid') : null;
+
+        return $j && ($j['status'] ?? '') === 'success' && is_array($j['summary'] ?? null) ? array_values($j['summary']) : null;
     }
 
     // ── Read-only helpers used by the BMS importer (always live: they never send or spend anything) ──
