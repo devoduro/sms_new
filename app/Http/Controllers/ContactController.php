@@ -121,7 +121,7 @@ class ContactController extends Controller
             fputcsv($out, ['name', 'phone', 'email', 'custom1', 'custom2', 'groups', 'opted_out']);
             $query->chunk(500, function ($chunk) use ($out) {
                 foreach ($chunk as $c) {
-                    fputcsv($out, [$c->name, '0' . substr($c->phone, 3), $c->email, $c->custom1, $c->custom2, $c->groups->pluck('name')->implode('; '), $c->is_opted_out ? 'yes' : 'no']);
+                    fputcsv($out, [$c->name, Phone::local($c->phone), $c->email, $c->custom1, $c->custom2, $c->groups->pluck('name')->implode('; '), $c->is_opted_out ? 'yes' : 'no']);
                 }
             });
             fclose($out);

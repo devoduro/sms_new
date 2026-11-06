@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Reader\Csv;
 
 /** Reads the first sheet of a CSV / XLS / XLSX file into a header row plus associative data rows. */
 class SpreadsheetReader
@@ -15,6 +16,9 @@ class SpreadsheetReader
         $reader = IOFactory::createReaderForFile($path);
         if (method_exists($reader, 'setReadDataOnly')) {
             $reader->setReadDataOnly(true);
+        }
+        if ($reader instanceof Csv) {
+            $reader->setDelimiter(self::sniffDelimiter($path));
         }
         $sheet = $reader->load($path)->getActiveSheet();
         $data = $sheet->toArray(null, true, true, false);
@@ -51,6 +55,19 @@ class SpreadsheetReader
         }
 
         return ['headers' => $headers, 'rows' => $rows];
+    }
+
+    /**
+     * Comma, semicolon or tab: whichever is most common on the header line (default comma). The
+     * library's own guess can pick a space when headers contain spaces ("Phone Number").
+     */
+    public static function sniffDelimiter(string $path): string
+    {
+        $first = (string) strtok((string) file_get_contents($path, false, null, 0, 4096), "\r\n");
+        $counts = [',' => substr_count($first, ','), ';' => substr_count($first, ';'), "\t" => substr_count($first, "\t")];
+        arsort($counts);
+
+        return reset($counts) > 0 ? array_key_first($counts) : ',';
     }
 
     /** Guess which column holds what, from the header names. */

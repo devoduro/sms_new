@@ -16,7 +16,7 @@ class CampaignController extends Controller
             ->when($request->query('q'), fn ($q, $t) => $q->where(fn ($w) => $w->where('name', 'like', "%{$t}%")->orWhere('message', 'like', "%{$t}%")))
             ->when($request->query('from'), fn ($q, $d) => $q->whereDate('created_at', '>=', $d))
             ->when($request->query('to'), fn ($q, $d) => $q->whereDate('created_at', '<=', $d))
-            ->latest()
+            ->latest()->latest('id')
             ->paginate(15)
             ->withQueryString();
 
@@ -27,7 +27,12 @@ class CampaignController extends Controller
     {
         $messages = $campaign->messages()
             ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
-            ->when($request->query('q'), fn ($q, $t) => $q->where(fn ($w) => $w->where('phone', 'like', '%' . preg_replace('/\D/', '', $t) . '%')->orWhere('name', 'like', "%{$t}%")))
+            ->when($request->query('q'), function ($q, $t) {
+                // Numbers are stored as 233241234567 but people type 0241234567: drop the leading zero before matching.
+                $digits = ltrim(preg_replace('/\D/', '', $t), '0');
+
+                return $q->where(fn ($w) => $w->where('name', 'like', "%{$t}%")->when($digits !== '', fn ($x) => $x->orWhere('phone', 'like', "%{$digits}%")));
+            })
             ->orderBy('id')
             ->paginate(25)
             ->withQueryString();

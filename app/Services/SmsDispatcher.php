@@ -220,7 +220,7 @@ class SmsDispatcher
     public function resolveRecipients(string $template, array $groupIds, array $contactIds, string $numbers): array
     {
         $byPhone = collect();
-        $optedOut = 0;
+        $optedOut = []; // phone => true, so one person reached two ways is counted once
         $duplicates = 0;
 
         $contacts = Contact::query()
@@ -237,7 +237,7 @@ class SmsDispatcher
         if ($groupIds || $contactIds) {
             foreach ($contacts as $c) {
                 if ($c->is_opted_out) {
-                    $optedOut++;
+                    $optedOut[$c->phone] = true;
                     continue;
                 }
                 $byPhone[$c->phone] = [
@@ -260,7 +260,7 @@ class SmsDispatcher
             }
             $known = Contact::where('phone', $phone)->first();
             if ($known?->is_opted_out) {
-                $optedOut++;
+                $optedOut[$phone] = true;
                 continue;
             }
             $placeholders = $known ? $known->placeholders() : ['phone' => Phone::pretty($phone)];
@@ -270,6 +270,6 @@ class SmsDispatcher
             ];
         }
 
-        return ['rows' => $byPhone->values(), 'invalid' => $invalid, 'opted_out' => $optedOut, 'duplicates' => $duplicates];
+        return ['rows' => $byPhone->values(), 'invalid' => $invalid, 'opted_out' => count($optedOut), 'duplicates' => $duplicates];
     }
 }

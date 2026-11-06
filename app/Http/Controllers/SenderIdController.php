@@ -29,6 +29,10 @@ class SenderIdController extends Controller
     public function store(Request $request, MNotifyClient $client, SenderVerifier $verifier)
     {
         $user = $request->user();
+        // "Already registered" is an owner-only shortcut; for everyone else it is simply ignored (a purpose is then required).
+        if (!($user->isAdmin() && $request->boolean('existing'))) {
+            $request->request->remove('existing'); // (a present-but-false flag would also switch off the purpose rule)
+        }
         $data = $request->validate([
             'name' => ['required', 'string', 'min:3', 'max:11', 'regex:/^[A-Za-z0-9 _\-]+$/', 'unique:sender_ids,name'],
             'purpose' => ['nullable', 'required_without:existing', 'string', 'max:255'],
@@ -53,7 +57,7 @@ class SenderIdController extends Controller
             if (!$res['ok']) {
                 return back()->withInput()->withErrors(['name' => $res['error']]);
             }
-            $sender = SenderId::create(['user_id' => $user->id, 'name' => $data['name'], 'purpose' => $data['purpose'], 'status' => 'pending']);
+            $sender = SenderId::create(['user_id' => $user->id, 'name' => $data['name'], 'purpose' => $data['purpose'] ?? null, 'status' => 'pending']);
             if ($client->isSandbox()) {
                 $this->flash('Sandbox: the request was simulated and nothing was sent to mNotify. Switch to Live to register for real.', 'warning');
             } else {

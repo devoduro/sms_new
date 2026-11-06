@@ -29,7 +29,7 @@ class DashboardController extends Controller
                 'Failed' => (int) ($delivery['failed'] ?? 0),
                 'Pending' => (int) ($delivery['pending'] ?? 0),
             ],
-            'recent' => Campaign::latest()->limit(6)->get(),
+            'recent' => Campaign::latest()->latest('id')->limit(6)->get(),
             'senders' => SenderId::visibleTo(auth()->user())->orderByDesc('is_default')->orderBy('name')->limit(8)->get(),
             'scheduled' => Campaign::where('status', 'scheduled')->orderBy('scheduled_at')->limit(5)->get(),
             'owner' => auth()->user()->isAdmin() ? [

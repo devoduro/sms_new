@@ -23,9 +23,10 @@ class AppServiceProvider extends ServiceProvider
 
         // Sandbox flag, master balance (owner only) and sidebar badges: computed once per request and
         // shared with the layout and the pages that show them too.
-        $shared = null;
-        View::composer(['layouts.app', 'dashboard', 'send.*', 'settings.*', 'billing.*'], function ($view) use (&$shared) {
-            $shared ??= (function () {
+        View::composer(['layouts.app', 'dashboard', 'send.*', 'settings.*', 'billing.*'], function ($view) {
+            // Cached on the request (not in a variable) so a long-running server never reuses another request's values.
+            $attrs = request()->attributes;
+            $shared = $attrs->get('view.shared') ?? (function () use ($attrs) {
                 $client = app(MNotifyClient::class);
                 $user = auth()->user();
 
@@ -37,6 +38,7 @@ class AppServiceProvider extends ServiceProvider
                     'pendingSenders' => $user && Schema::hasTable('sender_ids') ? SenderId::where('status', 'pending')->where('user_id', $user->id)->count() : 0,
                 ];
             })();
+            $attrs->set('view.shared', $shared);
             $view->with($shared);
         });
     }

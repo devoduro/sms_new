@@ -64,7 +64,7 @@ class MNotifyClient
                     return ['ok' => true, 'sms' => (int) ($j['balance'] ?? 0), 'bonus' => (int) ($j['bonus'] ?? 0), 'error' => null];
                 }
 
-                return ['ok' => false, 'sms' => null, 'bonus' => null, 'error' => $j['message'] ?? "mNotify replied HTTP {$r->status()}"];
+                return ['ok' => false, 'sms' => null, 'bonus' => null, 'error' => $j['message'] ?? $j['error'] ?? "mNotify replied HTTP {$r->status()}"];
             } catch (Throwable $e) {
                 return ['ok' => false, 'sms' => null, 'bonus' => null, 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
             }
@@ -128,7 +128,7 @@ class MNotifyClient
 
         Log::warning('mNotify send failed', ['http' => $response->status(), 'body' => Str::limit($response->body(), 500)]);
 
-        return ['ok' => false, 'ref' => null, 'accepted' => null, 'error' => $this->describeError($code, $j['message'] ?? null, $response->status())];
+        return ['ok' => false, 'ref' => null, 'accepted' => null, 'error' => $this->describeError($code, $j['message'] ?? $j['error'] ?? null, $response->status())];
     }
 
     private function describeError(string $code, ?string $message, int $http): string
@@ -162,7 +162,7 @@ class MNotifyClient
                 return ['ok' => true, 'error' => null];
             }
 
-            return ['ok' => false, 'error' => $j['message'] ?? "mNotify replied HTTP {$r->status()}"];
+            return ['ok' => false, 'error' => $j['message'] ?? $j['error'] ?? "mNotify replied HTTP {$r->status()}"];
         } catch (Throwable $e) {
             return ['ok' => false, 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
         }
@@ -301,7 +301,7 @@ class MNotifyClient
             $j = $r->json() ?? [];
             $rows = $j['report'] ?? $j['data'] ?? $j['summary']['report'] ?? null;
             if (!is_array($rows)) {
-                return ['ok' => false, 'statuses' => [], 'error' => $j['message'] ?? "No report available yet (HTTP {$r->status()})"];
+                return ['ok' => false, 'statuses' => [], 'error' => $j['message'] ?? $j['error'] ?? "No report available yet (HTTP {$r->status()})"];
             }
 
             $out = [];
@@ -310,12 +310,12 @@ class MNotifyClient
                     continue;
                 }
                 $phone = preg_replace('/\D/', '', (string) ($row['recipient'] ?? $row['phone'] ?? $row['to'] ?? $row['number'] ?? ''));
-                $st = Str::lower((string) ($row['status'] ?? ''));
+                $st = Str::lower(str_replace(['_', '-'], ' ', (string) ($row['status'] ?? '')));
                 if ($phone === '') {
                     continue;
                 }
                 $out[$phone] = match (true) {
-                    str_contains($st, 'undeliv'), str_contains($st, 'fail'), str_contains($st, 'reject'), str_contains($st, 'expire'), str_contains($st, 'not deliv') => 'failed',
+                    str_contains($st, 'undeliv'), str_contains($st, 'not deliv'), str_contains($st, 'fail'), str_contains($st, 'reject'), str_contains($st, 'expire') => 'failed',
                     str_contains($st, 'deliv') => 'delivered',
                     default => 'pending',
                 };

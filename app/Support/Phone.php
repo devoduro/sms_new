@@ -31,6 +31,17 @@ class Phone
         return strlen($digits) >= 11 && strlen($digits) <= 15 && !str_starts_with($digits, '0') ? $digits : null;
     }
 
+    /** 233241234567 -> 0241234567 (Ghana, as people type it); other countries keep their full international form: +447911123456. */
+    public static function local(?string $phone): string
+    {
+        $phone = (string) $phone;
+        if (str_starts_with($phone, '233') && strlen($phone) === 12) {
+            return '0' . substr($phone, 3);
+        }
+
+        return $phone === '' ? '' : '+' . $phone;
+    }
+
     /** 233241234567 -> 024 123 4567 (Ghana) for display. */
     public static function pretty(?string $phone): string
     {
