@@ -100,7 +100,7 @@
                     <tbody>
                     @foreach ($senders as $s)
                         <tr><td><b>{{ $s->name }}</b>@if ($s->is_default) <span class="tag">default</span>@endif</td>
-                            <td><span class="badge {{ ['approved' => 'ok', 'pending' => 'warn', 'rejected' => 'bad'][$s->status] ?? 'muted' }}">{{ ucfirst($s->status) }}</span></td></tr>
+                            <td><span class="badge {{ $s->status_class }}">{{ $s->status_label }}</span></td></tr>
                     @endforeach
                     </tbody>
                 </table>

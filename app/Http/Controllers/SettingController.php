@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Setting;
 use App\Services\MNotifyClient;
+use App\Services\SenderVerifier;
 use App\Services\SpesoClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -28,7 +29,7 @@ class SettingController extends Controller
         ]);
     }
 
-    public function update(Request $request)
+    public function update(Request $request, SenderVerifier $verifier)
     {
         $data = $request->validate([
             'mnotify_api_key' => ['nullable', 'string', 'max:255'],
@@ -47,6 +48,16 @@ class SettingController extends Controller
         Setting::put('registration_open', $request->boolean('registration_open') ? '1' : '0');
         Setting::put('signup_bonus', (string) ($data['signup_bonus'] ?? 0));
         Cache::forget('mnotify.balance');
+
+        // Going live: sender IDs saved while testing may never have existed at mNotify, so check them all now.
+        if ($data['sandbox_mode'] === '0') {
+            $r = $verifier->verifyAll();
+            if ($r['checked'] > 0) {
+                $this->flash("Live mode is ON. Verified {$r['checked']} sender ID(s) with mNotify: {$r['approved']} approved" . ($r['checked'] > $r['approved'] ? '; the rest cannot be used until mNotify approves them (see Sender IDs).' : '.'), $r['checked'] > $r['approved'] ? 'warning' : 'success');
+
+                return back();
+            }
+        }
 
         $this->flash($data['sandbox_mode'] === '1'
             ? 'Saved. Sandbox mode is ON: no real SMS are sent and payments are simulated.'

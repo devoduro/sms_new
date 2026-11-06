@@ -88,6 +88,7 @@ class BulkSmsTest extends TestCase
     {
         Http::fake([
             'api.mnotify.com/api/balance/sms*' => Http::response(['status' => 'success', 'balance' => 100, 'bonus' => 0]),
+            'api.mnotify.com/api/senderid/status*' => Http::response(['status' => 'success', 'summary' => ['status' => 'approved']]),
             'api.mnotify.com/api/sms/quick*' => Http::response([
             'status' => 'success', 'code' => '2000', 'message' => 'Message sent successfully',
             'summary' => ['_id' => 'abc123', 'type' => 'SMS', 'total_sent' => 2, 'contacts' => 2, 'total_rejected' => 0, 'numbers_sent' => ['233241111111', '233242222222'], 'credit_used' => 2, 'credit_left' => 98],
@@ -101,7 +102,7 @@ class BulkSmsTest extends TestCase
 
         $this->post('/send', ['sender_id' => 'ACME', 'group_ids' => [$g->id], 'message' => 'Meeting at 9am'])->assertRedirect();
 
-        Http::assertSentCount(2); // balance pre-check + one bulk send
+        Http::assertSentCount(3); // balance pre-check + sender ID check + one bulk send
         Http::assertSent(function (Request $r) {
             if (!str_contains($r->url(), '/sms/quick')) {
                 return false;

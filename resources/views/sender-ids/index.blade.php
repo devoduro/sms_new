@@ -5,8 +5,8 @@
 <div class="page-head">
     <div><h1>Sender IDs</h1><p>The name your recipients see instead of a phone number. mNotify must approve each one before you can send with it.</p></div>
     <div class="actions">
-        @if ($senders->where('status', '!=', 'approved')->isNotEmpty())
-            <form method="post" action="{{ route('sender-ids.refresh') }}">@csrf<button class="btn" type="submit"><i class="bi bi-arrow-repeat"></i> Check pending</button></form>
+        @if ($senders->isNotEmpty())
+            <form method="post" action="{{ route('sender-ids.refresh') }}" data-once>@csrf<button class="btn" type="submit"><i class="bi bi-patch-check"></i> Verify with mNotify</button></form>
         @endif
         <button class="btn primary" type="button" data-modal-open="addModal"><i class="bi bi-plus-lg"></i> Add sender ID</button>
     </div>
@@ -25,13 +25,12 @@
                     <td><b>{{ $s->name }}</b> @if ($s->is_default && $mine)<span class="tag">default</span>@endif @if ($s->is_shared)<span class="tag" style="background:var(--ok-bg);color:var(--ok)">shared</span>@endif</td>
                     @if ($isAdmin)<td class="muted">{{ $s->owner->name ?? '—' }}</td>@endif
                     <td class="muted">{{ \Illuminate\Support\Str::limit($s->purpose, 50) ?: '—' }}</td>
-                    <td><span class="badge {{ ['approved' => 'ok', 'pending' => 'warn', 'rejected' => 'bad'][$s->status] ?? 'muted' }}">{{ ucfirst($s->status) }}</span></td>
+                    <td><span class="badge {{ $s->status_class }}">{{ $s->status_label }}</span>@if ($s->status === 'approved' && $s->last_checked_at)<div class="muted small"><i class="bi bi-patch-check-fill" style="color:var(--ok)"></i> active</div>@endif</td>
                     <td class="muted nowrap">{{ $s->last_checked_at?->diffForHumans() ?? 'never' }}</td>
                     <td class="right nowrap">
                         @if ($isAdmin || $mine)
-                            @if ($s->status !== 'approved')
-                                <form method="post" action="{{ route('sender-ids.refresh.one', $s) }}" style="display:inline">@csrf<button class="btn sm" type="submit"><i class="bi bi-arrow-repeat"></i> Check status</button></form>
-                            @elseif (!$s->is_default && $mine)
+                            <form method="post" action="{{ route('sender-ids.refresh.one', $s) }}" style="display:inline">@csrf<button class="btn sm" type="submit"><i class="bi bi-arrow-repeat"></i> Verify</button></form>
+                            @if ($s->status === 'approved' && !$s->is_default && $mine)
                                 <form method="post" action="{{ route('sender-ids.default', $s) }}" style="display:inline">@csrf<button class="btn sm" type="submit">Make default</button></form>
                             @endif
                         @endif

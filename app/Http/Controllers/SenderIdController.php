@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\SenderId;
 use App\Services\MNotifyClient;
+use App\Services\SenderVerifier;
 use Illuminate\Http\Request;
 
 class SenderIdController extends Controller
@@ -25,7 +26,7 @@ class SenderIdController extends Controller
         return $sender;
     }
 
-    public function store(Request $request, MNotifyClient $client)
+    public function store(Request $request, MNotifyClient $client, SenderVerifier $verifier)
     {
         $user = $request->user();
         $data = $request->validate([
@@ -41,54 +42,67 @@ class SenderIdController extends Controller
 
         // Only the account owner can claim a name that is already registered on the master mNotify account.
         if ($request->boolean('existing') && $user->isAdmin()) {
-            $res = $client->senderStatus($data['name'], true);
-            $sender = SenderId::create(['user_id' => $user->id, 'name' => $data['name'], 'purpose' => $data['purpose'] ?? null, 'status' => $res['status'] ?? 'pending', 'last_checked_at' => now()]);
-            $this->flash($res['ok'] ? "{$sender->name} added ({$sender->status})." : "Added {$sender->name}, but its status could not be checked: {$res['error']}", $res['ok'] ? 'success' : 'warning');
+            $probe = $client->senderStatus($data['name']);
+            if ($probe['ok'] && $probe['status'] === 'not_found') {
+                return back()->withInput()->withErrors(['name' => "mNotify has no sender ID called “{$data['name']}”. Untick “already registered” to request it."]);
+            }
+            $sender = SenderId::create(['user_id' => $user->id, 'name' => $data['name'], 'purpose' => $data['purpose'] ?? null, 'status' => $probe['status'] ?? 'pending', 'last_checked_at' => $probe['ok'] ? now() : null]);
+            $this->flash($probe['ok'] ? "{$sender->name} added: {$sender->status_label} at mNotify." : "Added {$sender->name}, but its status could not be checked: {$probe['error']}", $probe['ok'] ? 'success' : 'warning');
         } else {
             $res = $client->registerSender($data['name'], $data['purpose'] ?? '');
             if (!$res['ok']) {
                 return back()->withInput()->withErrors(['name' => $res['error']]);
             }
-            SenderId::create(['user_id' => $user->id, 'name' => $data['name'], 'purpose' => $data['purpose'], 'status' => 'pending']);
-            $this->flash('Sender ID requested. mNotify usually approves within a working day. Use Check status to see.');
+            $sender = SenderId::create(['user_id' => $user->id, 'name' => $data['name'], 'purpose' => $data['purpose'], 'status' => 'pending']);
+            if ($client->isSandbox()) {
+                $this->flash('Sandbox: the request was simulated and nothing was sent to mNotify. Switch to Live to register for real.', 'warning');
+            } else {
+                $verifier->verify($sender, true); // registered a moment ago: pick up the real status right away
+                $this->flash('Sender ID requested. mNotify usually approves within a working day. Use “Verify with mNotify” to check.');
+            }
         }
 
-        $this->ensureDefault($user->id);
+        SenderId::ensureDefault($user->id);
 
         return back();
     }
 
-    public function refresh(Request $request, SenderId $senderId, MNotifyClient $client)
+    public function refresh(Request $request, SenderId $senderId, SenderVerifier $verifier)
     {
-        $this->check($this->own($request, $senderId), $client);
-        $this->ensureDefault($senderId->user_id);
+        $this->report($this->own($request, $senderId), $verifier->verify($senderId, true));
 
         return back();
     }
 
-    public function refreshAll(Request $request, MNotifyClient $client)
+    /** Check all of the user's sender IDs (the owner: everyone's) with mNotify. */
+    public function refreshAll(Request $request, SenderVerifier $verifier)
     {
-        $query = SenderId::where('status', '!=', 'approved');
-        if (!$request->user()->isAdmin()) {
-            $query->where('user_id', $request->user()->id);
+        $user = $request->user();
+        $senders = SenderId::query()->when(!$user->isAdmin(), fn ($q) => $q->where('user_id', $user->id))->get();
+
+        $problems = [];
+        $approved = 0;
+        foreach ($senders as $sender) {
+            $r = $verifier->verify($sender, true);
+            $r['ok'] ? ($approved += $r['status'] === 'approved' ? 1 : 0) : ($problems[] = "{$sender->name}: {$r['error']}");
+            if ($r['ok'] && $r['status'] !== 'approved') {
+                $problems[] = "{$sender->name} is {$sender->fresh()->status_label}";
+            }
         }
-        foreach ($query->get() as $sender) {
-            $this->check($sender, $client);
-            $this->ensureDefault($sender->user_id);
-        }
+        $this->flash("Checked {$senders->count()} sender ID(s) with mNotify: {$approved} approved." . ($problems ? ' ' . implode('; ', array_slice($problems, 0, 3)) . '.' : ''), $problems ? 'warning' : 'success');
 
         return back();
     }
 
-    private function check(SenderId $sender, MNotifyClient $client): void
+    private function report(SenderId $sender, array $r): void
     {
-        $res = $client->senderStatus($sender->name);
-        if ($res['ok']) {
-            $sender->update(['status' => $res['status'], 'last_checked_at' => now()]);
-            $this->flash("{$sender->name} is {$res['status']}.", $res['status'] === 'rejected' ? 'warning' : 'success');
-        } else {
-            $this->flash("Could not check {$sender->name}: {$res['error']}", 'error');
+        if (!$r['ok']) {
+            $this->flash("Could not check {$sender->name}: {$r['error']}", 'error');
+
+            return;
         }
+        $label = $sender->fresh()->status_label;
+        $this->flash($r['status'] === 'approved' ? "{$sender->name} is approved and active at mNotify." : "{$sender->name}: {$label}.", $r['status'] === 'approved' ? 'success' : 'warning');
     }
 
     public function makeDefault(Request $request, SenderId $senderId)
@@ -120,18 +134,9 @@ class SenderIdController extends Controller
     {
         $senderId = $this->own($request, $senderId);
         $senderId->delete();
-        $this->ensureDefault($senderId->user_id);
+        SenderId::ensureDefault($senderId->user_id);
         $this->flash('Sender ID removed from this app (it is not deleted at mNotify).');
 
         return back();
-    }
-
-    private function ensureDefault(?int $userId): void
-    {
-        if (!$userId || SenderId::where('user_id', $userId)->where('is_default', true)->where('status', 'approved')->exists()) {
-            return;
-        }
-        SenderId::where('user_id', $userId)->update(['is_default' => false]);
-        SenderId::where('user_id', $userId)->approved()->orderBy('id')->first()?->update(['is_default' => true]);
     }
 }

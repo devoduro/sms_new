@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\SenderId;
 use App\Services\InsufficientCredits;
+use App\Services\SenderVerifier;
 use App\Services\MNotifyClient;
 use App\Services\SmsDispatcher;
 use App\Services\SpreadsheetReader;
@@ -68,7 +69,7 @@ class FileSmsController extends Controller
         ]);
     }
 
-    public function send(Request $request, string $token, SmsDispatcher $dispatcher, MNotifyClient $client)
+    public function send(Request $request, string $token, SmsDispatcher $dispatcher, MNotifyClient $client, SenderVerifier $verifier)
     {
         $file = $this->load($token);
 
@@ -89,8 +90,12 @@ class FileSmsController extends Controller
             }
         }
 
-        if (!SenderId::approved()->visibleTo($request->user())->where('name', $data['sender_id'])->exists()) {
+        $sender = SenderId::approved()->visibleTo($request->user())->where('name', $data['sender_id'])->first();
+        if (!$sender) {
             return back()->withInput()->withErrors(['sender_id' => 'Choose one of your approved sender IDs.']);
+        }
+        if ($problem = $verifier->problem($sender)) {
+            return back()->withInput()->withErrors(['sender_id' => $problem]);
         }
 
         $scheduleAt = $request->boolean('schedule') ? Carbon::parse($data['scheduled_at']) : null;

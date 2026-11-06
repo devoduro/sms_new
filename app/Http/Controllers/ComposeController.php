@@ -6,6 +6,7 @@ use App\Models\ContactGroup;
 use App\Models\SenderId;
 use App\Models\SmsTemplate;
 use App\Services\InsufficientCredits;
+use App\Services\SenderVerifier;
 use Illuminate\Validation\Rule;
 use App\Services\MNotifyClient;
 use App\Services\SmsDispatcher;
@@ -51,7 +52,7 @@ class ComposeController extends Controller
         ]);
     }
 
-    public function store(Request $request, SmsDispatcher $dispatcher, MNotifyClient $client)
+    public function store(Request $request, SmsDispatcher $dispatcher, MNotifyClient $client, SenderVerifier $verifier)
     {
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:120'],
@@ -67,8 +68,12 @@ class ComposeController extends Controller
         if (Sms::parts($data['message']) > Sms::MAX_PARTS) {
             return back()->withInput()->withErrors(['message' => 'That message is too long (over ' . Sms::MAX_PARTS . ' SMS parts).']);
         }
-        if (!SenderId::approved()->visibleTo($request->user())->where('name', $data['sender_id'])->exists()) {
+        $sender = SenderId::approved()->visibleTo($request->user())->where('name', $data['sender_id'])->first();
+        if (!$sender) {
             return back()->withInput()->withErrors(['sender_id' => 'Choose one of your approved sender IDs.']);
+        }
+        if ($problem = $verifier->problem($sender)) {
+            return back()->withInput()->withErrors(['sender_id' => $problem]);
         }
 
         $scheduleAt = null;

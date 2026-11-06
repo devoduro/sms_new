@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Campaign;
 use App\Models\Contact;
 use App\Models\Message;
+use App\Models\SenderId;
 use App\Models\User;
 use App\Support\Phone;
 use App\Support\Sms;
@@ -20,7 +21,7 @@ class SmsDispatcher
 {
     private const BATCH_SIZE = 500;
 
-    public function __construct(private MNotifyClient $client, private Wallet $wallet)
+    public function __construct(private MNotifyClient $client, private Wallet $wallet, private SenderVerifier $senders)
     {
     }
 
@@ -130,6 +131,14 @@ class SmsDispatcher
                 $batches[] = ['recipients' => $chunk->pluck('phone')->all(), 'message' => (string) $body, 'sender' => (string) $campaign->sender_id];
                 $owners[] = $chunk;
             }
+        }
+
+        // A sender ID can be withdrawn after a campaign was queued: check right before sending.
+        $senderProblem = ($pending->isNotEmpty() && ($sender = SenderId::where('name', $campaign->sender_id)->first())) ? $this->senders->problem($sender) : null;
+        if ($senderProblem) {
+            $campaign->messages()->whereIn('id', $pending->pluck('id'))->update(['status' => 'failed', 'error' => $senderProblem]);
+            $batches = [];
+            $owners = [];
         }
 
         $results = $batches ? $this->client->sendBatches($batches) : [];

@@ -168,31 +168,52 @@ class MNotifyClient
         }
     }
 
-    /** @return array{ok: bool, status: ?string, error: ?string}  status: pending|approved|rejected */
-    public function senderStatus(string $name, bool $forceLive = false): array
+    /**
+     * Ask mNotify (POST /senderid/status) whether a sender ID is registered and approved.
+     *
+     * This is a read-only check, so it always goes to mNotify whenever an API key exists, even in
+     * sandbox mode. Only with no key at all does sandbox pretend the ID is approved (for demos).
+     *
+     * status: approved | pending | on_hold | rejected | not_found. `ok` is false only when we could not
+     * get an answer (no key, network error, unreadable reply): callers must then leave the stored status alone.
+     *
+     * @return array{ok: bool, status: ?string, error: ?string, simulated?: bool}
+     */
+    public function senderStatus(string $name): array
     {
-        if ($this->isSandbox() && !$forceLive) {
-            return ['ok' => true, 'status' => 'approved', 'error' => null];
-        }
         if (!$this->hasKey()) {
-            return ['ok' => false, 'status' => null, 'error' => 'No mNotify API key set (Settings).'];
+            return $this->isSandbox()
+                ? ['ok' => true, 'status' => 'approved', 'error' => null, 'simulated' => true]
+                : ['ok' => false, 'status' => null, 'error' => 'No mNotify API key set (Settings).'];
         }
+
         try {
             $r = Http::timeout(30)->acceptJson()->asJson()->post($this->url('senderid/status'), ['sender_name' => $name]);
             $j = $r->json() ?? [];
-            $raw = $j['summary']['status'] ?? $j['data']['status'] ?? $j['sender_status'] ?? $j['summary'] ?? $j['message'] ?? '';
-            $raw = Str::lower(is_array($raw) ? json_encode($raw) : (string) $raw);
 
-            $status = match (true) {
-                str_contains($raw, 'approv') => 'approved',
-                str_contains($raw, 'reject'), str_contains($raw, 'declin'), str_contains($raw, 'denied') => 'rejected',
-                str_contains($raw, 'pend'), str_contains($raw, 'review'), str_contains($raw, 'hold') => 'pending',
-                default => null,
-            };
+            if (($j['status'] ?? '') === 'success') {
+                $raw = Str::lower(trim((string) ($j['summary']['status'] ?? '')));
+                $status = match (true) {
+                    $raw === '' => null,
+                    str_contains($raw, 'approv') && !str_contains($raw, 'disapprov') && !str_contains($raw, 'not approv') => 'approved',
+                    str_contains($raw, 'reject'), str_contains($raw, 'declin'), str_contains($raw, 'denied'), str_contains($raw, 'disapprov'), str_contains($raw, 'not approv') => 'rejected',
+                    str_contains($raw, 'hold'), str_contains($raw, 'suspend') => 'on_hold',
+                    str_contains($raw, 'pend'), str_contains($raw, 'review'), str_contains($raw, 'process') => 'pending',
+                    default => null,
+                };
 
-            return $status
-                ? ['ok' => true, 'status' => $status, 'error' => null]
-                : ['ok' => false, 'status' => null, 'error' => $j['message'] ?? "Unexpected mNotify reply (HTTP {$r->status()})"];
+                return $status
+                    ? ['ok' => true, 'status' => $status, 'error' => null]
+                    : ['ok' => false, 'status' => null, 'error' => "mNotify returned a status we don't recognise (\"{$raw}\")."];
+            }
+
+            // mNotify answers HTTP 404 {"message":"sender id not found"} for a name that isn't registered.
+            $message = (string) ($j['message'] ?? $j['error'] ?? '');
+            if ($r->status() === 404 || Str::contains(Str::lower($message), 'not found')) {
+                return ['ok' => true, 'status' => 'not_found', 'error' => null];
+            }
+
+            return ['ok' => false, 'status' => null, 'error' => $message ?: "mNotify replied HTTP {$r->status()}"];
         } catch (Throwable $e) {
             return ['ok' => false, 'status' => null, 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
         }

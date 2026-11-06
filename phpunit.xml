@@ -19,6 +19,10 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <env name="MNOTIFY_API_KEY" value=""/>
+        <env name="SPESO_API_KEY" value=""/>
+        <env name="SPESO_WEBHOOK_SECRET" value=""/>
+        <env name="SPESO_CALLBACK_URL" value=""/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="CACHE_STORE" value="array"/>

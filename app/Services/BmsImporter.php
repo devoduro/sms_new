@@ -133,8 +133,8 @@ class BmsImporter
             if ($name === '' || mb_strlen($name) > 11) {
                 continue;
             }
-            $res = $this->client->senderStatus($name, true);
-            if (!$res['ok']) {
+            $res = $this->client->senderStatus($name);
+            if (!$res['ok'] || $res['status'] === 'not_found') {
                 $unknown[] = $name;
                 continue;
             }
