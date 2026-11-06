@@ -13,10 +13,29 @@
     </div>
 </div>
 
-@if ($balance && !$balance['ok'])
-    <div class="alert warn"><i class="bi bi-exclamation-triangle"></i> Could not read your mNotify balance: {{ $balance['error'] }}</div>
-@elseif (!$balance)
-    <div class="alert"><i class="bi bi-key"></i> Add your mNotify API key in <a href="{{ route('settings') }}">Settings</a> to see your balance and send live messages.</div>
+@if (auth()->user()->isAdmin())
+    @if ($balance && !$balance['ok'])
+        <div class="alert warn"><i class="bi bi-exclamation-triangle"></i> Could not read your mNotify balance: {{ $balance['error'] }}</div>
+    @elseif (!$balance)
+        <div class="alert"><i class="bi bi-key"></i> Add your mNotify API key in <a href="{{ route('admin.settings') }}">Settings</a> to see your balance and send live messages.</div>
+    @elseif ($balance['sms'] + $balance['bonus'] < 100)
+        <div class="alert warn"><i class="bi bi-exclamation-triangle"></i> Your mNotify balance is low ({{ number_format($balance['sms'] + $balance['bonus']) }} credits). Customers' messages will fail until you top it up.</div>
+    @endif
+
+    @if ($owner)
+        <div class="grid cols-4" style="margin-bottom:18px">
+            <a class="card stat" href="{{ route('admin.users.index') }}" style="color:inherit;text-decoration:none"><div><div class="label">Customers</div><div class="value">{{ number_format($owner['users']) }}</div></div><div class="ico"><i class="bi bi-people"></i></div></a>
+            <a class="card stat" href="{{ route('admin.orders.index') }}" style="color:inherit;text-decoration:none"><div><div class="label">Revenue (GHS)</div><div class="value">{{ number_format($owner['revenue'], 2) }}</div></div><div class="ico"><i class="bi bi-cash-coin"></i></div></a>
+            <a class="card stat" href="{{ route('admin.orders.index', ['status' => 'processing']) }}" style="color:inherit;text-decoration:none"><div><div class="label">Awaiting payment</div><div class="value">{{ number_format($owner['open_orders']) }}</div></div><div class="ico"><i class="bi bi-hourglass-split"></i></div></a>
+            <div class="card stat"><div><div class="label">Credits held by customers</div><div class="value">{{ number_format($owner['credits_outstanding']) }}</div></div><div class="ico"><i class="bi bi-wallet2"></i></div></div>
+        </div>
+    @endif
+@else
+    <div class="card" style="margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+        <div><div class="muted small" style="font-weight:700;letter-spacing:.06em">YOUR SMS CREDITS</div>
+            <div style="font-size:32px;font-weight:700">{{ number_format(auth()->user()->credits) }}</div></div>
+        <a class="btn primary lg" href="{{ route('billing') }}"><i class="bi bi-wallet2"></i> Buy credits</a>
+    </div>
 @endif
 
 <div class="grid side">

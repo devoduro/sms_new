@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Campaign;
+use App\Services\InsufficientCredits;
 use App\Services\SmsDispatcher;
 use Illuminate\Http\Request;
 
@@ -45,14 +46,14 @@ class CampaignController extends Controller
     /** Re-send the messages that failed. */
     public function retry(Campaign $campaign, SmsDispatcher $dispatcher)
     {
-        $n = $campaign->messages()->where('status', 'failed')->update(['status' => 'pending', 'error' => null]);
-        if (!$n) {
-            $this->flash('There are no failed messages to retry.', 'warning');
+        try {
+            $n = $dispatcher->retryFailed($campaign);
+        } catch (InsufficientCredits $e) {
+            $this->flash($e->getMessage() . ' Buy more credits to retry.', 'error');
 
             return back();
         }
-        $dispatcher->dispatch($campaign);
-        $this->flash("Retried {$n} failed message(s).");
+        $n ? $this->flash("Retried {$n} failed message(s).") : $this->flash('There are no failed messages to retry.', 'warning');
 
         return back();
     }
@@ -66,11 +67,12 @@ class CampaignController extends Controller
         return back();
     }
 
-    public function cancel(Campaign $campaign)
+    public function cancel(Campaign $campaign, SmsDispatcher $dispatcher)
     {
         abort_unless($campaign->status === 'scheduled', 422);
+        $dispatcher->refundPending($campaign, 'Cancelled schedule');
         $campaign->update(['status' => 'cancelled']);
-        $this->flash('Scheduled campaign cancelled.');
+        $this->flash('Scheduled campaign cancelled. Your credits were returned.');
 
         return back();
     }

@@ -1,14 +1,8 @@
 <?php
 
+use App\Http\Controllers\WebhookController;
 use Illuminate\Support\Facades\Route;
 
-/*
-|--------------------------------------------------------------------------
-| API Routes
-|--------------------------------------------------------------------------
-|
-| Here is where you can register API routes for your application. These
-| routes are loaded by the RouteServiceProvider and all of them will
-| be assigned to the "api" middleware group. Make something great!
-|
-*/
+// Speso calls this when a Mobile Money payment completes or fails. No session/CSRF: the request is
+// authenticated by its X-Speso-Signature header instead.
+Route::post('webhooks/speso', [WebhookController::class, 'speso'])->middleware('throttle:120,1')->name('webhooks.speso');

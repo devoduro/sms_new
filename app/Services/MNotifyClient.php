@@ -169,9 +169,9 @@ class MNotifyClient
     }
 
     /** @return array{ok: bool, status: ?string, error: ?string}  status: pending|approved|rejected */
-    public function senderStatus(string $name): array
+    public function senderStatus(string $name, bool $forceLive = false): array
     {
-        if ($this->isSandbox()) {
+        if ($this->isSandbox() && !$forceLive) {
             return ['ok' => true, 'status' => 'approved', 'error' => null];
         }
         if (!$this->hasKey()) {
@@ -196,6 +196,70 @@ class MNotifyClient
         } catch (Throwable $e) {
             return ['ok' => false, 'status' => null, 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
         }
+    }
+
+    // ── Read-only helpers used by the BMS importer (always live: they never send or spend anything) ──
+
+    /** @return array<string,mixed>|null decoded JSON, or null when the call failed */
+    private function read(string $path, array $query = []): ?array
+    {
+        try {
+            $r = Http::timeout(60)->acceptJson()->retry(2, 500, throw: false)->get($this->url($path) . ($query ? '&' . http_build_query($query) : ''));
+
+            return $r->successful() ? ($r->json() ?? null) : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /** SMS credit balance on the master account, ignoring sandbox mode. */
+    public function liveBalance(): ?array
+    {
+        $j = $this->hasKey() ? $this->read('balance/sms') : null;
+
+        return $j && ($j['status'] ?? '') === 'success' ? ['sms' => (int) ($j['balance'] ?? 0), 'bonus' => (int) ($j['bonus'] ?? 0)] : null;
+    }
+
+    /** @return array<int, array{_id: int|string, group_name: string, total_contacts: int}>|null */
+    public function groups(): ?array
+    {
+        $j = $this->read('group');
+
+        return $j && isset($j['group_list']) ? $j['group_list'] : null;
+    }
+
+    /** @return array<int, array{_id: int|string, title: string, content: string}>|null */
+    public function templates(): ?array
+    {
+        $j = $this->read('template');
+
+        return $j && isset($j['template_list']) ? array_values((array) $j['template_list']) : null;
+    }
+
+    /**
+     * Every page of a paginated list, as a generator of rows.
+     *
+     * @param  string  $listKey  the JSON key holding the rows (contacts_list, report...)
+     */
+    public function paginate(string $path, string $listKey, array $query = [], int $perPage = 500): \Generator
+    {
+        $page = 1;
+        do {
+            $j = $this->read($path, $query + ['per_page' => $perPage, 'page' => $page]);
+            if (!$j) {
+                throw new \RuntimeException("mNotify did not answer for {$path} (page {$page}). Check your API key and try again.");
+            }
+            $rows = $j[$listKey] ?? [];
+            // A single object instead of a list (seen on the single-contact shape).
+            if ($rows && array_keys($rows) !== range(0, count($rows) - 1)) {
+                $rows = [$rows];
+            }
+            foreach ($rows as $row) {
+                yield $row;
+            }
+            $last = (int) ($j['pagination']['last_page'] ?? $page);
+            $page++;
+        } while ($page <= $last);
     }
 
     /**

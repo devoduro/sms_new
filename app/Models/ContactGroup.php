@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToUser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class ContactGroup extends Model
 {
-    protected $fillable = ['name', 'description'];
+    use BelongsToUser;
+
+    protected $fillable = ['name', 'description', 'user_id'];
 
     public function contacts(): BelongsToMany
     {

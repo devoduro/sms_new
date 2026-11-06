@@ -34,6 +34,14 @@ return [
         'base_url'  => env('MNOTIFY_BASE_URL', 'https://api.mnotify.com/api'),
     ],
 
+    // Mobile Money collections for credit bundle orders.
+    'speso' => [
+        'base_url' => env('SPESO_BASE_URL', 'https://business.speso.co/api/v1'),
+        'api_key' => env('SPESO_API_KEY'),
+        'webhook_secret' => env('SPESO_WEBHOOK_SECRET'),
+        'callback_url' => env('SPESO_CALLBACK_URL'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

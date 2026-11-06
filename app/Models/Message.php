@@ -8,10 +8,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Message extends Model
 {
     protected $fillable = [
-        'campaign_id', 'contact_id', 'name', 'phone', 'body', 'parts', 'status', 'provider_ref', 'error', 'sent_at', 'delivered_at',
+        'campaign_id', 'contact_id', 'name', 'phone', 'body', 'parts', 'charged', 'status', 'provider_ref', 'external_id', 'error', 'sent_at', 'delivered_at',
     ];
 
-    protected $casts = ['sent_at' => 'datetime', 'delivered_at' => 'datetime'];
+    protected $casts = ['charged' => 'boolean', 'sent_at' => 'datetime', 'delivered_at' => 'datetime'];
 
     public function campaign(): BelongsTo
     {

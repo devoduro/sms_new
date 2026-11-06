@@ -2,14 +2,17 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToUser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Campaign extends Model
 {
+    use BelongsToUser;
+
     protected $fillable = [
-        'name', 'type', 'sender_id', 'message', 'total_recipients', 'total_credits', 'submitted_count',
+        'name', 'type', 'origin', 'sender_id', 'message', 'total_recipients', 'total_credits', 'submitted_count',
         'delivered_count', 'failed_count', 'status', 'is_test', 'scheduled_at', 'sent_at', 'error', 'user_id',
     ];
 

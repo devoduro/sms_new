@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\ContactGroup;
 use App\Models\SenderId;
 use App\Models\SmsTemplate;
+use App\Services\InsufficientCredits;
+use Illuminate\Validation\Rule;
 use App\Services\MNotifyClient;
 use App\Services\SmsDispatcher;
 use App\Support\Sms;
@@ -17,7 +19,7 @@ class ComposeController extends Controller
     {
         return view('send.compose', [
             'groups' => ContactGroup::withCount(['contacts' => fn ($q) => $q->where('is_opted_out', false)])->orderBy('name')->get(),
-            'senders' => SenderId::approved()->orderByDesc('is_default')->orderBy('name')->get(),
+            'senders' => SenderId::approved()->visibleTo(auth()->user())->orderByDesc('is_default')->orderBy('name')->get(),
             'templates' => SmsTemplate::orderBy('title')->get(),
             'preselectGroup' => (int) $request->query('group'),
             'preselectNumbers' => (string) $request->query('numbers', ''),
@@ -54,19 +56,19 @@ class ComposeController extends Controller
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:120'],
             'message' => ['required', 'string', 'max:5000'],
-            'sender_id' => ['required', 'string', 'exists:sender_ids,name'],
+            'sender_id' => ['required', 'string'],
             'group_ids' => ['nullable', 'array'],
-            'group_ids.*' => ['integer', 'exists:contact_groups,id'],
+            'group_ids.*' => ['integer', Rule::exists('contact_groups', 'id')->where('user_id', auth()->id())],
             'numbers' => ['nullable', 'string', 'max:200000'],
             'schedule' => ['nullable', 'boolean'],
             'scheduled_at' => ['nullable', 'required_if:schedule,1', 'date'],
-        ], ['sender_id.exists' => 'Choose one of your approved sender IDs.']);
+        ]);
 
         if (Sms::parts($data['message']) > Sms::MAX_PARTS) {
             return back()->withInput()->withErrors(['message' => 'That message is too long (over ' . Sms::MAX_PARTS . ' SMS parts).']);
         }
-        if (!SenderId::approved()->where('name', $data['sender_id'])->exists()) {
-            return back()->withInput()->withErrors(['sender_id' => 'That sender ID is not approved yet.']);
+        if (!SenderId::approved()->visibleTo($request->user())->where('name', $data['sender_id'])->exists()) {
+            return back()->withInput()->withErrors(['sender_id' => 'Choose one of your approved sender IDs.']);
         }
 
         $scheduleAt = null;
@@ -88,16 +90,22 @@ class ComposeController extends Controller
         if (!$scheduleAt && !$client->isSandbox()) {
             $bal = $client->balance();
             if ($bal['ok'] && $credits > ($bal['sms'] + $bal['bonus'])) {
-                return back()->withInput()->withErrors(['message' => "Not enough credit: this needs {$credits} SMS credits but you have " . ($bal['sms'] + $bal['bonus']) . '.']);
+                return back()->withInput()->withErrors(['message' => $request->user()->isAdmin()
+                    ? "Your mNotify account only has " . ($bal['sms'] + $bal['bonus']) . " credits but this needs {$credits}."
+                    : 'Sending is briefly unavailable. Please try again in a little while.']);
             }
         }
 
-        $campaign = $dispatcher->createCampaign([
-            'name' => ($data['name'] ?? null) ?: 'Quick SMS ' . now()->format('d M, H:i'),
-            'type' => 'quick',
-            'sender_id' => $data['sender_id'],
-            'message' => $data['message'],
-        ], $rows, $scheduleAt);
+        try {
+            $campaign = $dispatcher->createCampaign([
+                'name' => ($data['name'] ?? null) ?: 'Quick SMS ' . now()->format('d M, H:i'),
+                'type' => 'quick',
+                'sender_id' => $data['sender_id'],
+                'message' => $data['message'],
+            ], $rows, $scheduleAt);
+        } catch (InsufficientCredits $e) {
+            return back()->withInput()->withErrors(['message' => $e->getMessage() . ' Buy more credits and try again.']);
+        }
 
         if ($scheduleAt) {
             $this->flash("Scheduled for {$scheduleAt->format('d M Y, H:i')} to {$rows->count()} recipient(s).");

@@ -8,7 +8,6 @@
         <p>{{ number_format($total) }} contact(s) in your address book.</p>
     </div>
     <div class="actions">
-        <a class="btn" href="{{ route('import.school') }}"><i class="bi bi-mortarboard"></i> Import school data</a>
         <a class="btn" href="{{ route('contacts.import') }}"><i class="bi bi-upload"></i> Import file</a>
         <a class="btn" href="{{ route('contacts.export', request()->query()) }}"><i class="bi bi-download"></i> Export</a>
         <button class="btn primary" type="button" data-modal-open="addModal"><i class="bi bi-plus-lg"></i> Add contact</button>
@@ -49,7 +48,7 @@
         </div>
 
         @if ($contacts->isEmpty())
-            <div class="empty"><i class="bi bi-person-lines-fill"></i><strong>No contacts found</strong>Add a contact, import a file or import school data.</div>
+            <div class="empty"><i class="bi bi-person-lines-fill"></i><strong>No contacts found</strong>Add a contact or import a file.</div>
         @else
             <div class="table-wrap"><table>
                 <thead><tr>

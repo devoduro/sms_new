@@ -37,6 +37,7 @@
             </div>
             <label class="check" style="margin-bottom:20px"><input type="checkbox" name="remember" value="1"> Keep me signed in</label>
             <button class="btn primary lg" style="width:100%" type="submit">Sign in</button>
+            @if ($registration)<p class="muted" style="margin-top:18px;text-align:center">New here? <a href="{{ route('register') }}">Create an account</a></p>@endif
         </form>
     </section>
 </div>

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\SenderId;
+use App\Services\InsufficientCredits;
 use App\Services\MNotifyClient;
 use App\Services\SmsDispatcher;
 use App\Services\SpreadsheetReader;
@@ -62,7 +63,7 @@ class FileSmsController extends Controller
             'token' => $token,
             'file' => $file,
             'guess' => SpreadsheetReader::guessColumns($file['headers']),
-            'senders' => SenderId::approved()->orderByDesc('is_default')->orderBy('name')->get(),
+            'senders' => SenderId::approved()->visibleTo(auth()->user())->orderByDesc('is_default')->orderBy('name')->get(),
             'preview' => array_slice($file['rows'], 0, 5),
         ]);
     }
@@ -77,7 +78,7 @@ class FileSmsController extends Controller
             'message_mode' => ['required', 'in:column,template'],
             'message_column' => ['nullable', 'required_if:message_mode,column', 'string'],
             'template' => ['nullable', 'required_if:message_mode,template', 'string', 'max:5000'],
-            'sender_id' => ['required', 'string', 'exists:sender_ids,name'],
+            'sender_id' => ['required', 'string'],
             'schedule' => ['nullable', 'boolean'],
             'scheduled_at' => ['nullable', 'required_if:schedule,1', 'date'],
         ]);
@@ -86,6 +87,10 @@ class FileSmsController extends Controller
             if (!empty($data[$col]) && !in_array($data[$col], $file['headers'], true)) {
                 return back()->withInput()->withErrors([$col => 'That column is not in the file.']);
             }
+        }
+
+        if (!SenderId::approved()->visibleTo($request->user())->where('name', $data['sender_id'])->exists()) {
+            return back()->withInput()->withErrors(['sender_id' => 'Choose one of your approved sender IDs.']);
         }
 
         $scheduleAt = $request->boolean('schedule') ? Carbon::parse($data['scheduled_at']) : null;
@@ -130,12 +135,16 @@ class FileSmsController extends Controller
             return back()->withInput()->withErrors(['template' => "{$tooLong} message(s) are longer than " . Sms::MAX_PARTS . ' SMS parts.']);
         }
 
-        $campaign = $dispatcher->createCampaign([
-            'name' => ($data['name'] ?? null) ?: 'File SMS: ' . Str::limit($file['name'], 60),
-            'type' => 'file',
-            'sender_id' => $data['sender_id'],
-            'message' => $data['message_mode'] === 'template' ? $data['template'] : null,
-        ], $rows, $scheduleAt);
+        try {
+            $campaign = $dispatcher->createCampaign([
+                'name' => ($data['name'] ?? null) ?: 'File SMS: ' . Str::limit($file['name'], 60),
+                'type' => 'file',
+                'sender_id' => $data['sender_id'],
+                'message' => $data['message_mode'] === 'template' ? $data['template'] : null,
+            ], $rows, $scheduleAt);
+        } catch (InsufficientCredits $e) {
+            return back()->withInput()->withErrors(['phone_column' => $e->getMessage() . ' Buy more credits and try again.']);
+        }
 
         Storage::disk('local')->delete("uploads/{$token}.json");
 

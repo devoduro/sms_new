@@ -16,7 +16,7 @@ class GroupController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:100', 'unique:contact_groups,name'],
+            'name' => ['required', 'string', 'max:100', Rule::unique('contact_groups', 'name')->where('user_id', auth()->id())],
             'description' => ['nullable', 'string', 'max:255'],
         ]);
         ContactGroup::create($data);
@@ -28,7 +28,7 @@ class GroupController extends Controller
     public function update(Request $request, ContactGroup $group)
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:100', Rule::unique('contact_groups', 'name')->ignore($group->id)],
+            'name' => ['required', 'string', 'max:100', Rule::unique('contact_groups', 'name')->where('user_id', auth()->id())->ignore($group->id)],
             'description' => ['nullable', 'string', 'max:255'],
         ]);
         $group->update($data);

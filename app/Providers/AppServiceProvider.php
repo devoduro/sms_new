@@ -21,18 +21,20 @@ class AppServiceProvider extends ServiceProvider
     {
         Paginator::defaultView('partials.pagination');
 
-        // Balance, sandbox flag and sidebar badges: computed once per request, shared with the
-        // layout and with the pages that show them too.
+        // Sandbox flag, master balance (owner only) and sidebar badges: computed once per request and
+        // shared with the layout and the pages that show them too.
         $shared = null;
-        View::composer(['layouts.app', 'dashboard', 'send.*', 'settings.*'], function ($view) use (&$shared) {
+        View::composer(['layouts.app', 'dashboard', 'send.*', 'settings.*', 'billing.*'], function ($view) use (&$shared) {
             $shared ??= (function () {
                 $client = app(MNotifyClient::class);
+                $user = auth()->user();
 
                 return [
-                    'balance' => $client->hasKey() ? $client->balance() : null,
+                    // Only the owner sees (and we only fetch) the master mNotify balance.
+                    'balance' => $user?->isAdmin() && $client->hasKey() ? $client->balance() : null,
                     'sandbox' => $client->isSandbox(),
-                    'scheduledCount' => Schema::hasTable('campaigns') ? Campaign::where('status', 'scheduled')->count() : 0,
-                    'pendingSenders' => Schema::hasTable('sender_ids') ? SenderId::where('status', 'pending')->count() : 0,
+                    'scheduledCount' => $user && Schema::hasTable('campaigns') ? Campaign::where('status', 'scheduled')->count() : 0,
+                    'pendingSenders' => $user && Schema::hasTable('sender_ids') ? SenderId::where('status', 'pending')->where('user_id', $user->id)->count() : 0,
                 ];
             })();
             $view->with($shared);

@@ -4,12 +4,15 @@ namespace App\Models;
 
 use App\Support\Phone;
 use Illuminate\Database\Eloquent\Builder;
+use App\Models\Concerns\BelongsToUser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class Contact extends Model
 {
-    protected $fillable = ['name', 'phone', 'email', 'custom1', 'custom2', 'source', 'is_opted_out'];
+    use BelongsToUser;
+
+    protected $fillable = ['name', 'phone', 'email', 'custom1', 'custom2', 'source', 'is_opted_out', 'user_id'];
 
     protected $casts = ['is_opted_out' => 'boolean'];
 

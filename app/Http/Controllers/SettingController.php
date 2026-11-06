@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\Setting;
 use App\Services\MNotifyClient;
+use App\Services\SpesoClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
+/** Owner-only: the master mNotify connection, sandbox/live mode, sign-up rules, payment status. */
 class SettingController extends Controller
 {
-    public function edit(MNotifyClient $client)
+    public function edit(MNotifyClient $client, SpesoClient $speso)
     {
         return view('settings.edit', [
             'hasKey' => $client->hasKey(),
@@ -17,6 +19,12 @@ class SettingController extends Controller
             'keyHint' => $client->apiKey() ? '••••••••' . substr($client->apiKey(), -4) : null,
             'sandbox' => $client->isSandbox(),
             'schedulerLast' => Cache::get('scheduler.last_run'),
+            'registrationOpen' => Setting::get('registration_open', '1') === '1',
+            'signupBonus' => (int) Setting::get('signup_bonus', 0),
+            'spesoConfigured' => $speso->configured(),
+            'spesoSecret' => (bool) config('services.speso.webhook_secret'),
+            'webhookUrl' => url('/api/webhooks/speso'),
+            'callbackUrl' => config('services.speso.callback_url'),
         ]);
     }
 
@@ -26,6 +34,8 @@ class SettingController extends Controller
             'mnotify_api_key' => ['nullable', 'string', 'max:255'],
             'clear_key' => ['nullable', 'boolean'],
             'sandbox_mode' => ['required', 'in:0,1'],
+            'registration_open' => ['nullable', 'boolean'],
+            'signup_bonus' => ['nullable', 'integer', 'min:0', 'max:10000'],
         ]);
 
         if ($request->boolean('clear_key')) {
@@ -34,9 +44,13 @@ class SettingController extends Controller
             Setting::put('mnotify_api_key', trim($data['mnotify_api_key']));
         }
         Setting::put('sandbox_mode', $data['sandbox_mode']);
+        Setting::put('registration_open', $request->boolean('registration_open') ? '1' : '0');
+        Setting::put('signup_bonus', (string) ($data['signup_bonus'] ?? 0));
         Cache::forget('mnotify.balance');
 
-        $this->flash($data['sandbox_mode'] === '1' ? 'Saved. Sandbox mode is ON: no real SMS will be sent.' : 'Saved. Live mode is ON: messages will be sent through mNotify and use credit.', $data['sandbox_mode'] === '1' ? 'success' : 'warning');
+        $this->flash($data['sandbox_mode'] === '1'
+            ? 'Saved. Sandbox mode is ON: no real SMS are sent and payments are simulated.'
+            : 'Saved. Live mode is ON: messages go through mNotify and payments use real Mobile Money.', $data['sandbox_mode'] === '1' ? 'success' : 'warning');
 
         return back();
     }

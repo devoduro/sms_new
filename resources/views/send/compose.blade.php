@@ -25,7 +25,7 @@
                 <div class="card-title"><span class="step">1. Audience</span><a class="small" href="{{ route('groups.index') }}">Manage groups</a></div>
 
                 @if ($groups->isEmpty())
-                    <p class="muted" style="margin-bottom:14px">No groups yet. <a href="{{ route('contacts.import') }}">Import contacts</a> or <a href="{{ route('import.school') }}">import school data</a>, or just enter numbers below.</p>
+                    <p class="muted" style="margin-bottom:14px">No groups yet. <a href="{{ route('contacts.import') }}">Import contacts</a>, or just enter numbers below.</p>
                 @else
                     <label>Contact groups</label>
                     <div class="group-pick">

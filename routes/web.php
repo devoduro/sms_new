@@ -1,13 +1,14 @@
 <?php
 
+use App\Http\Controllers\Admin;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BillingController;
 use App\Http\Controllers\CampaignController;
 use App\Http\Controllers\ComposeController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FileSmsController;
 use App\Http\Controllers\GroupController;
-use App\Http\Controllers\ImportController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SenderIdController;
@@ -18,10 +19,12 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('guest')->group(function () {
     Route::get('login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::get('register', [AuthController::class, 'showRegister'])->name('register');
+    Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
 });
 Route::post('logout', [AuthController::class, 'logout'])->name('logout');
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'active'])->group(function () {
     Route::redirect('/', '/dashboard');
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 
@@ -35,6 +38,13 @@ Route::middleware('auth')->group(function () {
     Route::post('file-sms', [FileSmsController::class, 'upload'])->name('file-sms.upload');
     Route::get('file-sms/{token}', [FileSmsController::class, 'review'])->name('file-sms.review')->where('token', '[A-Za-z0-9]{20,40}');
     Route::post('file-sms/{token}', [FileSmsController::class, 'send'])->name('file-sms.send')->where('token', '[A-Za-z0-9]{20,40}');
+
+    // Credits (buy a bundle with Mobile Money)
+    Route::get('credits', [BillingController::class, 'index'])->name('billing');
+    Route::post('credits/buy', [BillingController::class, 'buy'])->name('billing.buy')->middleware('throttle:10,1');
+    Route::get('orders/{order}', [BillingController::class, 'show'])->name('orders.show');
+    Route::get('orders/{order}/status', [BillingController::class, 'status'])->name('orders.status');
+    Route::post('orders/{order}/simulate', [BillingController::class, 'simulate'])->name('orders.simulate');
 
     // Contacts & groups
     Route::get('contacts', [ContactController::class, 'index'])->name('contacts.index');
@@ -51,9 +61,6 @@ Route::middleware('auth')->group(function () {
     Route::post('groups', [GroupController::class, 'store'])->name('groups.store');
     Route::put('groups/{group}', [GroupController::class, 'update'])->name('groups.update');
     Route::delete('groups/{group}', [GroupController::class, 'destroy'])->name('groups.destroy');
-
-    Route::get('import/school', [ImportController::class, 'school'])->name('import.school');
-    Route::post('import/school', [ImportController::class, 'runSchool'])->name('import.school.run');
 
     // Sender IDs & templates
     Route::get('sender-ids', [SenderIdController::class, 'index'])->name('sender-ids.index');
@@ -79,10 +86,32 @@ Route::middleware('auth')->group(function () {
     Route::delete('campaigns/{campaign}', [CampaignController::class, 'destroy'])->name('campaigns.destroy');
     Route::get('reports', ReportController::class)->name('reports');
 
-    // Account & settings
-    Route::get('settings', [SettingController::class, 'edit'])->name('settings');
-    Route::post('settings', [SettingController::class, 'update'])->name('settings.update');
-    Route::post('settings/test', [SettingController::class, 'test'])->name('settings.test');
+    // Account
     Route::get('profile', [ProfileController::class, 'edit'])->name('profile');
     Route::post('profile', [ProfileController::class, 'update'])->name('profile.update');
+
+    // Owner-only area
+    Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
+        Route::get('users', [Admin\UserController::class, 'index'])->name('users.index');
+        Route::get('users/{user}', [Admin\UserController::class, 'show'])->name('users.show');
+        Route::post('users/{user}/credits', [Admin\UserController::class, 'adjust'])->name('users.adjust');
+        Route::post('users/{user}/toggle', [Admin\UserController::class, 'toggle'])->name('users.toggle');
+
+        Route::get('orders', [Admin\OrderController::class, 'index'])->name('orders.index');
+        Route::post('orders/{order}/verify', [Admin\OrderController::class, 'verify'])->name('orders.verify');
+
+        Route::get('bundles', [Admin\BundleController::class, 'index'])->name('bundles.index');
+        Route::post('bundles', [Admin\BundleController::class, 'store'])->name('bundles.store');
+        Route::put('bundles/{bundle}', [Admin\BundleController::class, 'update'])->name('bundles.update');
+        Route::delete('bundles/{bundle}', [Admin\BundleController::class, 'destroy'])->name('bundles.destroy');
+
+        Route::get('import', [Admin\BmsImportController::class, 'show'])->name('import');
+        Route::post('import', [Admin\BmsImportController::class, 'run'])->name('import.run');
+
+        Route::post('sender-ids/{senderId}/share', [SenderIdController::class, 'share'])->name('sender-ids.share');
+
+        Route::get('settings', [SettingController::class, 'edit'])->name('settings');
+        Route::post('settings', [SettingController::class, 'update'])->name('settings.update');
+        Route::post('settings/test', [SettingController::class, 'test'])->name('settings.test');
+    });
 });

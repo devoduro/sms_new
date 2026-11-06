@@ -2,9 +2,12 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToUser;
 use Illuminate\Database\Eloquent\Model;
 
 class SmsTemplate extends Model
 {
-    protected $fillable = ['title', 'body'];
+    use BelongsToUser;
+
+    protected $fillable = ['title', 'body', 'user_id'];
 }

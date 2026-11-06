@@ -14,25 +14,34 @@
 
 <div class="card">
     @if ($senders->isEmpty())
-        <div class="empty"><i class="bi bi-fingerprint"></i><strong>No sender IDs yet</strong>Request a new one, or add one that is already approved on your mNotify account.</div>
+        <div class="empty"><i class="bi bi-fingerprint"></i><strong>No sender IDs yet</strong>Request one, then wait for approval (usually within a working day).</div>
     @else
         <div class="table-wrap"><table>
-            <thead><tr><th>Name</th><th>Purpose</th><th>Status</th><th>Last checked</th><th></th></tr></thead>
+            <thead><tr><th>Name</th>@if ($isAdmin)<th>Owner</th>@endif<th>Purpose</th><th>Status</th><th>Last checked</th><th></th></tr></thead>
             <tbody>
             @foreach ($senders as $s)
+                @php $mine = $s->user_id === auth()->id(); @endphp
                 <tr>
-                    <td><b>{{ $s->name }}</b> @if ($s->is_default)<span class="tag">default</span>@endif</td>
-                    <td class="muted">{{ \Illuminate\Support\Str::limit($s->purpose, 60) ?: '—' }}</td>
+                    <td><b>{{ $s->name }}</b> @if ($s->is_default && $mine)<span class="tag">default</span>@endif @if ($s->is_shared)<span class="tag" style="background:var(--ok-bg);color:var(--ok)">shared</span>@endif</td>
+                    @if ($isAdmin)<td class="muted">{{ $s->owner->name ?? '—' }}</td>@endif
+                    <td class="muted">{{ \Illuminate\Support\Str::limit($s->purpose, 50) ?: '—' }}</td>
                     <td><span class="badge {{ ['approved' => 'ok', 'pending' => 'warn', 'rejected' => 'bad'][$s->status] ?? 'muted' }}">{{ ucfirst($s->status) }}</span></td>
                     <td class="muted nowrap">{{ $s->last_checked_at?->diffForHumans() ?? 'never' }}</td>
                     <td class="right nowrap">
-                        @if ($s->status !== 'approved')
-                            <form method="post" action="{{ route('sender-ids.refresh.one', $s) }}" style="display:inline">@csrf<button class="btn sm" type="submit"><i class="bi bi-arrow-repeat"></i> Check status</button></form>
-                        @elseif (!$s->is_default)
-                            <form method="post" action="{{ route('sender-ids.default', $s) }}" style="display:inline">@csrf<button class="btn sm" type="submit">Make default</button></form>
+                        @if ($isAdmin || $mine)
+                            @if ($s->status !== 'approved')
+                                <form method="post" action="{{ route('sender-ids.refresh.one', $s) }}" style="display:inline">@csrf<button class="btn sm" type="submit"><i class="bi bi-arrow-repeat"></i> Check status</button></form>
+                            @elseif (!$s->is_default && $mine)
+                                <form method="post" action="{{ route('sender-ids.default', $s) }}" style="display:inline">@csrf<button class="btn sm" type="submit">Make default</button></form>
+                            @endif
                         @endif
-                        <form method="post" action="{{ route('sender-ids.destroy', $s) }}" style="display:inline" data-confirm-title="Remove sender ID" data-confirm="Remove {{ $s->name }} from this app? It stays registered at mNotify.">@csrf @method('DELETE')
-                            <button class="btn sm danger" type="submit"><i class="bi bi-trash"></i></button></form>
+                        @if ($isAdmin && $s->status === 'approved')
+                            <form method="post" action="{{ route('admin.sender-ids.share', $s) }}" style="display:inline">@csrf<button class="btn sm" type="submit" title="Let every user send with this sender ID">{{ $s->is_shared ? 'Unshare' : 'Share with all' }}</button></form>
+                        @endif
+                        @if ($isAdmin || $mine)
+                            <form method="post" action="{{ route('sender-ids.destroy', $s) }}" style="display:inline" data-confirm-title="Remove sender ID" data-confirm="Remove {{ $s->name }} from this app? It stays registered at mNotify.">@csrf @method('DELETE')
+                                <button class="btn sm danger" type="submit"><i class="bi bi-trash"></i></button></form>
+                        @endif
                     </td>
                 </tr>
             @endforeach
@@ -57,8 +66,10 @@
                 <input id="purpose" type="text" name="purpose" maxlength="255" value="{{ old('purpose') }}" placeholder="e.g. Notices to parents and staff">
                 @error('purpose')<div class="error">{{ $message }}</div>@enderror
             </div>
-            <label class="check"><input type="checkbox" name="existing" value="1" @checked(old('existing'))>
-                <span>It is already registered on my mNotify account<div class="muted small" style="font-weight:400">Don't send a new request — just add it here and check its status.</div></span></label>
+            @if ($isAdmin)
+                <label class="check"><input type="checkbox" name="existing" value="1" @checked(old('existing'))>
+                    <span>It is already registered on the mNotify account<div class="muted small" style="font-weight:400">Don't send a new request — just add it here and check its status.</div></span></label>
+            @endif
             <div class="foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Add</button></div>
         </form>
     </div>

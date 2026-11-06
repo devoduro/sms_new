@@ -62,20 +62,6 @@ return [
             ]) : [],
         ],
 
-        // Read-only source for "Import from school data" (the old school portal's database).
-        'school' => [
-            'driver' => 'mysql',
-            'host' => env('SCHOOL_DB_HOST', env('DB_HOST', '127.0.0.1')),
-            'port' => env('SCHOOL_DB_PORT', env('DB_PORT', '3306')),
-            'database' => env('SCHOOL_DB_DATABASE', 'jhs_portal_db'),
-            'username' => env('SCHOOL_DB_USERNAME', env('DB_USERNAME', 'root')),
-            'password' => env('SCHOOL_DB_PASSWORD', env('DB_PASSWORD', '')),
-            'charset' => 'utf8mb4',
-            'collation' => 'utf8mb4_unicode_ci',
-            'prefix' => '',
-            'strict' => false,
-        ],
-
         'mariadb' => [
             'driver' => 'mariadb',
             'url' => env('DB_URL'),

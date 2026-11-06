@@ -19,6 +19,7 @@ class ReportController extends Controller
         }
 
         $rows = Message::query()
+            ->whereIn('campaign_id', Campaign::select('id'))
             ->whereBetween('created_at', [$from, $to])
             ->selectRaw('DATE(created_at) d, status, COUNT(*) n')
             ->groupBy('d', 'status')
@@ -44,7 +45,7 @@ class ReportController extends Controller
                 'messages' => array_sum($delivered) + array_sum($submitted) + array_sum($failed),
                 'delivered' => array_sum($delivered),
                 'failed' => array_sum($failed),
-                'credits' => (int) Campaign::whereBetween('created_at', [$from, $to])->where('is_test', false)->sum('total_credits'),
+                'credits' => (int) Campaign::whereBetween('created_at', [$from, $to])->where('is_test', false)->where('origin', 'app')->sum('total_credits'),
             ],
         ]);
     }

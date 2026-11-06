@@ -3,20 +3,20 @@
 
 @section('content')
 <div class="page-head">
-    <div><h1>Settings &amp; API</h1><p>Connect your mNotify account and choose between sandbox and live sending.</p></div>
+    <div><h1>Settings &amp; API</h1><p>Your master mNotify connection, sandbox/live mode, sign-ups and payments.</p></div>
 </div>
 
 <div class="grid side">
     <div class="stack">
-        <form method="post" action="{{ route('settings.update') }}" class="card" data-once>
+        <form method="post" action="{{ route('admin.settings.update') }}" class="card" data-once>
             @csrf
-            <div class="card-title"><span class="step">mNotify connection</span>
+            <div class="card-title"><span class="step">mNotify (BMS) connection</span>
                 @if ($hasKey)<span class="badge ok">API key saved</span>@else<span class="badge warn">No API key</span>@endif</div>
 
             <div class="field">
                 <label for="key">API key</label>
                 <input id="key" type="password" name="mnotify_api_key" autocomplete="off" placeholder="{{ $keyHint ? 'Saved: ' . $keyHint . ' — leave blank to keep' : 'Paste your mNotify API key' }}">
-                <div class="hint">Find it in your mNotify dashboard under API. @if ($keyFromEnv) Currently read from the <code>.env</code> file (<code>MNOTIFY_API_KEY</code>); saving one here overrides it.@endif</div>
+                <div class="hint">One master key serves every customer. @if ($keyFromEnv) Currently read from <code>.env</code> (<code>MNOTIFY_API_KEY</code>); saving one here overrides it.@endif</div>
                 @error('mnotify_api_key')<div class="error">{{ $message }}</div>@enderror
             </div>
             @if ($hasKey && !$keyFromEnv)
@@ -26,24 +26,44 @@
             <div class="field">
                 <label>Sending mode</label>
                 <label class="check" style="margin-bottom:8px"><input type="radio" name="sandbox_mode" value="1" @checked($sandbox)>
-                    <span><b>Sandbox</b> — simulate sending. Nothing is sent and no credit is used. Great for trying things out.</span></label>
+                    <span><b>Sandbox</b> — nothing is sent and payments are simulated. Safe for trying things out.</span></label>
                 <label class="check"><input type="radio" name="sandbox_mode" value="0" @checked(!$sandbox)>
-                    <span><b>Live</b> — messages go through mNotify to real phones and use your SMS credit.</span></label>
+                    <span><b>Live</b> — messages go through mNotify to real phones; customers pay with real Mobile Money.</span></label>
             </div>
-            <div class="row">
-                <button class="btn primary" type="submit">Save settings</button>
+
+            <div class="card-title" style="margin-top:24px"><span class="step">Sign-ups</span></div>
+            <label class="check" style="margin-bottom:14px"><input type="checkbox" name="registration_open" value="1" @checked($registrationOpen)> Let people create their own account</label>
+            <div class="field" style="max-width:260px">
+                <label for="signup_bonus">Free credits for new accounts</label>
+                <input id="signup_bonus" type="number" name="signup_bonus" min="0" max="10000" value="{{ old('signup_bonus', $signupBonus) }}">
+                <div class="hint">0 means none. Each is a real credit you pay mNotify for.</div>
             </div>
+            <button class="btn primary" type="submit">Save settings</button>
         </form>
 
         <div class="card">
             <div class="card-title"><span class="step">Test the connection</span></div>
             <p class="muted" style="margin-bottom:14px">Asks mNotify for your SMS balance. No message is sent and no credit is used.</p>
-            <form method="post" action="{{ route('settings.test') }}" data-once>@csrf<button class="btn" type="submit" @disabled(!$hasKey)><i class="bi bi-plug"></i> Check balance</button></form>
+            <form method="post" action="{{ route('admin.settings.test') }}" data-once>@csrf<button class="btn" type="submit" @disabled(!$hasKey)><i class="bi bi-plug"></i> Check balance</button></form>
         </div>
     </div>
 
     <div class="stack">
         <div class="card" style="margin-top:0">
+            <div class="card-title"><span class="step">Mobile Money payments (Speso)</span>
+                @if ($spesoConfigured)<span class="badge ok">Configured</span>@else<span class="badge warn">No API key</span>@endif</div>
+            <p class="muted">Keys live in <code>.env</code> (<code>SPESO_API_KEY</code>, <code>SPESO_WEBHOOK_SECRET</code>, <code>SPESO_CALLBACK_URL</code>) and are never shown here.</p>
+            <ul class="muted" style="padding-left:18px">
+                <li>Webhook secret: {!! $spesoSecret ? '<span class="badge ok">set</span>' : '<span class="badge bad">missing</span> — payments cannot be confirmed by webhook' !!}</li>
+                <li>Webhook URL for this app: <code>{{ $webhookUrl }}</code></li>
+                <li>Callback sent to Speso: <code>{{ $callbackUrl ?: 'not set' }}</code></li>
+            </ul>
+            @if (str_contains((string) $callbackUrl, '127.0.0.1') || str_contains((string) $callbackUrl, 'localhost'))
+                <div class="alert warn" style="margin-bottom:0"><i class="bi bi-exclamation-triangle"></i> The callback points to this computer, so Speso can't reach it. Set <code>APP_URL</code> to your public https address when you deploy. Until then the app confirms payments by checking Speso directly.</div>
+            @endif
+        </div>
+
+        <div class="card">
             <div class="card-title"><span class="step">Scheduled messages</span></div>
             <p class="muted">Scheduled campaigns are sent by a background task that must be running:</p>
             <pre style="background:var(--bg);padding:10px 12px;border-radius:10px;overflow-x:auto;margin:10px 0">php artisan schedule:work</pre>

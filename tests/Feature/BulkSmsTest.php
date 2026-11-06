@@ -23,7 +23,9 @@ class BulkSmsTest extends TestCase
 
     private function login(): User
     {
+        // The owner (admin) sends from the mNotify account directly, so these tests aren't affected by credits.
         $user = User::create(['name' => 'Tester', 'email' => 't@example.com', 'password' => 'secret-pass-1']);
+        $user->forceFill(['role' => 'admin'])->save();
         $this->actingAs($user);
 
         return $user;
@@ -31,7 +33,7 @@ class BulkSmsTest extends TestCase
 
     private function approvedSender(string $name = 'ACME'): SenderId
     {
-        return SenderId::create(['name' => $name, 'status' => 'approved', 'is_default' => true]);
+        return SenderId::create(['user_id' => auth()->id(), 'name' => $name, 'status' => 'approved', 'is_default' => true]);
     }
 
     private function group(string $name, array $phones): ContactGroup
@@ -54,7 +56,8 @@ class BulkSmsTest extends TestCase
     {
         $this->login();
         $this->approvedSender();
-        foreach (['dashboard', 'send', 'file-sms', 'contacts', 'contacts/import', 'groups', 'sender-ids', 'templates', 'campaigns', 'reports', 'settings', 'profile'] as $uri) {
+        foreach (['dashboard', 'send', 'file-sms', 'contacts', 'contacts/import', 'groups', 'sender-ids', 'templates', 'campaigns', 'reports', 'profile', 'credits',
+            'admin/users', 'admin/orders', 'admin/bundles', 'admin/import', 'admin/settings'] as $uri) {
             $this->get("/{$uri}")->assertOk();
         }
     }
@@ -221,6 +224,7 @@ class BulkSmsTest extends TestCase
         $this->post('/sender-ids', ['name' => 'MyBrand', 'purpose' => 'Notices'])->assertRedirect();
         $s = SenderId::first();
         $this->assertSame('pending', $s->status);
+        $this->assertSame(auth()->id(), $s->user_id);
 
         $this->post("/sender-ids/{$s->id}/refresh")->assertRedirect();
         $this->assertSame('approved', $s->fresh()->status);

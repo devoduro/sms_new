@@ -39,7 +39,7 @@ class ContactController extends Controller
             'custom1' => ['nullable', 'string', 'max:255'],
             'custom2' => ['nullable', 'string', 'max:255'],
             'group_ids' => ['nullable', 'array'],
-            'group_ids.*' => ['integer', 'exists:contact_groups,id'],
+            'group_ids.*' => ['integer', Rule::exists('contact_groups', 'id')->where('user_id', auth()->id())],
         ];
     }
 
@@ -93,7 +93,7 @@ class ContactController extends Controller
             'ids' => ['required', 'array', 'min:1'],
             'ids.*' => ['integer'],
             'action' => ['required', Rule::in(['delete', 'add_group', 'remove_group', 'opt_out', 'opt_in'])],
-            'group_id' => ['nullable', 'required_if:action,add_group,remove_group', 'exists:contact_groups,id'],
+            'group_id' => ['nullable', 'required_if:action,add_group,remove_group', Rule::exists('contact_groups', 'id')->where('user_id', auth()->id())],
         ]);
 
         $contacts = Contact::whereIn('id', $data['ids']);
@@ -145,7 +145,7 @@ class ContactController extends Controller
         $request->validate([
             'file' => ['required', 'file', 'mimes:csv,txt,xlsx,xls', 'max:10240'],
             'group_ids' => ['nullable', 'array'],
-            'group_ids.*' => ['integer', 'exists:contact_groups,id'],
+            'group_ids.*' => ['integer', Rule::exists('contact_groups', 'id')->where('user_id', auth()->id())],
             'new_group' => ['nullable', 'string', 'max:100'],
         ]);
 

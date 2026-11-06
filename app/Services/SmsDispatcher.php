@@ -5,9 +5,11 @@ namespace App\Services;
 use App\Models\Campaign;
 use App\Models\Contact;
 use App\Models\Message;
+use App\Models\User;
 use App\Support\Phone;
 use App\Support\Sms;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -18,38 +20,99 @@ class SmsDispatcher
 {
     private const BATCH_SIZE = 500;
 
-    public function __construct(private MNotifyClient $client)
+    public function __construct(private MNotifyClient $client, private Wallet $wallet)
     {
     }
 
     /**
+     * Create the campaign and its message rows, taking the credits up front (the owner is never charged).
+     *
      * @param  Collection<int, array{phone: string, name: ?string, body: string, contact_id: ?int}>  $rows
+     * @throws InsufficientCredits
      */
     public function createCampaign(array $attrs, Collection $rows, ?\DateTimeInterface $scheduleAt = null): Campaign
     {
-        $campaign = Campaign::create($attrs + [
-            'status' => $scheduleAt ? 'scheduled' : 'draft',
-            'scheduled_at' => $scheduleAt,
-            'is_test' => $this->client->isSandbox(),
-            'user_id' => auth()->id(),
-        ]);
+        $user = auth()->user() ?? User::find($attrs['user_id'] ?? null);
+        $charge = $user && $this->wallet->charges($user);
 
-        foreach ($rows->chunk(500) as $chunk) {
-            Message::insert($chunk->map(fn ($r) => [
-                'campaign_id' => $campaign->id,
-                'contact_id' => $r['contact_id'] ?? null,
-                'name' => $r['name'] ?? null,
-                'phone' => $r['phone'],
-                'body' => $r['body'],
-                'parts' => max(1, Sms::parts($r['body'])),
-                'status' => 'pending',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ])->all());
+        return DB::transaction(function () use ($attrs, $rows, $scheduleAt, $user, $charge) {
+            $campaign = Campaign::create($attrs + [
+                'status' => $scheduleAt ? 'scheduled' : 'draft',
+                'scheduled_at' => $scheduleAt,
+                'is_test' => $this->client->isSandbox(),
+                'user_id' => $user?->id,
+            ]);
+
+            $total = 0;
+            foreach ($rows->chunk(500) as $chunk) {
+                Message::insert($chunk->map(function ($r) use ($campaign, $charge, &$total) {
+                    $parts = max(1, Sms::parts($r['body']));
+                    $total += $parts;
+
+                    return [
+                        'campaign_id' => $campaign->id,
+                        'contact_id' => $r['contact_id'] ?? null,
+                        'name' => $r['name'] ?? null,
+                        'phone' => $r['phone'],
+                        'body' => $r['body'],
+                        'parts' => $parts,
+                        'charged' => $charge,
+                        'status' => 'pending',
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ];
+                })->all());
+            }
+
+            if ($charge && $total > 0) {
+                $this->wallet->debit($user, $total, 'send', "Campaign: {$campaign->name}", 'campaign:' . $campaign->id);
+            }
+            $campaign->refreshCounts();
+
+            return $campaign;
+        });
+    }
+
+    /**
+     * Re-send failed messages: charges them again, then dispatches.
+     *
+     * @throws InsufficientCredits
+     */
+    public function retryFailed(Campaign $campaign): int
+    {
+        $user = User::find($campaign->user_id);
+        $failed = $campaign->messages()->where('status', 'failed')->get();
+        if ($failed->isEmpty()) {
+            return 0;
         }
-        $campaign->refreshCounts();
 
-        return $campaign;
+        DB::transaction(function () use ($campaign, $failed, $user) {
+            $charge = $user && $this->wallet->charges($user);
+            if ($charge) {
+                $this->wallet->debit($user, (int) $failed->sum('parts'), 'send', "Retry: {$campaign->name}", 'campaign:' . $campaign->id);
+            }
+            $campaign->messages()->whereIn('id', $failed->pluck('id'))->update(['status' => 'pending', 'error' => null, 'charged' => $charge]);
+        });
+        $this->dispatch($campaign);
+
+        return $failed->count();
+    }
+
+    /** Give back the credits of messages that never left (cancelled schedule). */
+    public function refundPending(Campaign $campaign, string $reason): void
+    {
+        $this->refund($campaign, $campaign->messages()->where('status', 'pending')->where('charged', true)->get(), $reason);
+    }
+
+    private function refund(Campaign $campaign, Collection $messages, string $reason): void
+    {
+        $user = User::find($campaign->user_id);
+        $credits = (int) $messages->sum('parts');
+        if (!$user || $credits <= 0) {
+            return;
+        }
+        $this->wallet->credit($user, $credits, 'refund', $reason . ": {$campaign->name}", 'campaign:' . $campaign->id);
+        $campaign->messages()->whereIn('id', $messages->pluck('id'))->update(['charged' => false]);
     }
 
     public function dispatch(Campaign $campaign): Campaign
@@ -79,6 +142,9 @@ class SmsDispatcher
                     : ['status' => 'failed', 'error' => $res['ok'] ? 'Rejected by mNotify (invalid number?)' : $res['error']]);
             }
         }
+
+        // Messages mNotify refused never used credit: give them back.
+        $this->refund($campaign, $campaign->messages()->whereIn('id', $pending->pluck('id'))->where('status', 'failed')->where('charged', true)->get(), 'Refund for unsent messages');
 
         $campaign->refreshCounts();
         $campaign->refresh();
