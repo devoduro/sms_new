@@ -144,14 +144,23 @@ class UserImportTest extends TestCase
         $this->assertSame(3, User::count());
     }
 
-    public function test_an_existing_customer_is_not_overwritten(): void
+    public function test_an_existing_customers_details_are_never_overwritten(): void
     {
         $u = $this->makeUser('user', 50, ['name' => 'Edited Name', 'email' => 'ama@x.test', 'phone' => '0244408763']);
-        $this->importRows(['1,Original Name,233244408763,ama@x.test,999,0,Inactive'], ['with_balances' => true]);
+        $this->importRows(['1,Original Name,233244408763,ama@x.test,999,0,Inactive']);
 
         $u->refresh();
-        $this->assertSame(['Edited Name', 50, true], [$u->name, $u->credits, $u->is_active]);
+        $this->assertSame(['Edited Name', 50, true], [$u->name, $u->credits, $u->is_active], 'without --with-balances nothing at all changes');
         $this->assertSame(1, User::count());
+    }
+
+    public function test_a_balance_is_added_on_top_of_what_the_account_already_has_but_the_profile_stays(): void
+    {
+        $u = $this->makeUser('user', 50, ['name' => 'Edited Name', 'email' => 'ama@x.test', 'phone' => '0244408763']);
+        $this->importRows(['1,Original Name,233244408763,ama@x.test,999,1,Inactive'], ['with_balances' => true]);
+
+        $u->refresh();
+        $this->assertSame(['Edited Name', 1050, true], [$u->name, $u->credits, $u->is_active]);
     }
 
     public function test_a_dry_run_reports_but_writes_nothing(): void
@@ -194,8 +203,98 @@ class UserImportTest extends TestCase
         $this->assertSame(505 + 13, $r['credits_granted']);
         $this->assertSame([505, 0, 13], [User::where('email', 'a@x.test')->value('credits'), User::where('email', 'b@x.test')->value('credits'), User::where('email', 'c@x.test')->value('credits')]);
         $this->assertSame(2, CreditTransaction::count(), 'an account with nothing to carry over gets no entry');
-        $this->assertSame('Balance carried over from the old platform', CreditTransaction::first()->description);
+        $this->assertSame('Balance carried over from the old platform (SMS 500 + bonus 5)', CreditTransaction::first()->description);
         $this->assertSame(505, CreditTransaction::first()->balance_after);
+        $this->assertSame(['carryover', 'carryover'], CreditTransaction::pluck('reference')->all());
+    }
+
+    public function test_accounts_imported_earlier_without_balances_get_them_when_imported_again_with_balances(): void
+    {
+        $rows = ['1,A,233240000001,a@x.test,500,5,Active', '2,B,233240000002,b@x.test,0,0,Active', '3,C,233240000003,c@x.test,12,0,Active'];
+        $this->importRows($rows); // the first import, no balances
+        $this->assertSame(0, (int) User::sum('credits'));
+
+        $r = $this->importRows($rows, ['with_balances' => true]);
+
+        $this->assertSame([0, 3, 2, 517], [$r['created'], $r['already_imported'], $r['accounts_credited'], $r['credits_granted']]);
+        $this->assertSame([505, 0, 12], [User::where('email', 'a@x.test')->value('credits'), User::where('email', 'b@x.test')->value('credits'), User::where('email', 'c@x.test')->value('credits')]);
+    }
+
+    public function test_the_opening_balance_can_never_be_added_twice(): void
+    {
+        $rows = ['1,A,233240000001,a@x.test,500,5,Active'];
+        $this->importRows($rows, ['with_balances' => true]);
+        $again = $this->importRows($rows, ['with_balances' => true]);
+        $third = $this->importRows($rows, ['with_balances' => true]);
+
+        $this->assertSame([0, 0, 1], [$again['credits_granted'], $again['accounts_credited'], $again['already_carried_over']]);
+        $this->assertSame(0, $third['credits_granted']);
+        $this->assertSame(505, User::first()->credits);
+        $this->assertSame(1, CreditTransaction::where('reference', 'carryover')->count());
+    }
+
+    public function test_a_changed_balance_in_a_later_file_does_not_top_the_account_up_again(): void
+    {
+        $this->importRows(['1,A,233240000001,a@x.test,100,0,Active'], ['with_balances' => true]);
+        $this->importRows(['1,A,233240000001,a@x.test,9000,0,Active'], ['with_balances' => true]);
+        $this->assertSame(100, User::first()->credits, 'it is a one-time opening balance, not a sync');
+    }
+
+    public function test_spending_credits_in_between_does_not_make_the_balance_come_back(): void
+    {
+        $this->importRows(['1,A,233240000001,a@x.test,100,0,Active'], ['with_balances' => true]);
+        $u = User::first();
+        app(\App\Services\Wallet::class)->debit($u, 100, 'send');
+        $this->importRows(['1,A,233240000001,a@x.test,100,0,Active'], ['with_balances' => true]);
+        $this->assertSame(0, $u->fresh()->credits);
+    }
+
+    public function test_the_balance_of_a_duplicate_listing_is_reported_but_not_added(): void
+    {
+        $r = $this->importRows(['1,Mark,233540459669,m@x.test,10,5,Active', '2,Mark Yaw,233540459669,m@x.test,700,0,Active'], ['with_balances' => true]);
+
+        $this->assertSame([15, 700, 1], [$r['credits_granted'], $r['duplicate_balance_ignored'], $r['same_account_twice']]);
+        $this->assertSame(15, User::first()->credits);
+    }
+
+    public function test_a_deactivated_account_keeps_its_balance_too(): void
+    {
+        $this->importRows(['1,Old,233240000001,o@x.test,391,0,Inactive'], ['with_balances' => true]);
+        $u = User::first();
+        $this->assertSame([false, 391], [$u->is_active, $u->credits]);
+    }
+
+    public function test_accounts_with_nothing_to_carry_over_get_no_ledger_entry_and_are_not_counted(): void
+    {
+        $r = $this->importRows(['1,A,233240000001,a@x.test,0,0,Active', '2,B,233240000002,b@x.test,,,Active'], ['with_balances' => true]);
+        $this->assertSame([0, 0], [$r['accounts_credited'], CreditTransaction::count()]);
+    }
+
+    public function test_a_dry_run_over_existing_accounts_shows_what_would_be_credited_without_doing_it(): void
+    {
+        $rows = ['1,A,233240000001,a@x.test,500,5,Active', '2,B,233240000002,b@x.test,10,0,Active'];
+        $this->importRows($rows);
+
+        $r = $this->importRows($rows, ['with_balances' => true, 'dry_run' => true]);
+
+        $this->assertSame([2, 515], [$r['accounts_credited'], $r['credits_granted']]);
+        $this->assertSame(0, (int) User::sum('credits'));
+        $this->assertSame(0, CreditTransaction::count());
+
+        $this->importRows($rows, ['with_balances' => true]);
+        $this->assertSame(515, (int) User::sum('credits'));
+        $again = $this->importRows($rows, ['with_balances' => true, 'dry_run' => true]);
+        $this->assertSame([0, 0, 2], [$again['accounts_credited'], $again['credits_granted'], $again['already_carried_over']], 'a dry run after the real one shows nothing left to do');
+    }
+
+    public function test_accounts_that_got_a_plus_address_are_credited_to_their_own_account(): void
+    {
+        $rows = ['1,A,233240000001,s@x.test,10,0,Active', '2,B,233240000002,s@x.test,20,0,Active'];
+        $this->importRows($rows);
+        $this->importRows($rows, ['with_balances' => true]);
+
+        $this->assertSame(10, User::where('email', 's@x.test')->value('credits'));
+        $this->assertSame(20, User::where('email', 's+233240000002@x.test')->value('credits'));
     }
 
     // ── file handling ───────────────────────────────────────────────────────
@@ -263,10 +362,31 @@ class UserImportTest extends TestCase
         $this->artisan('users:import', ['file' => '/no/such/file.csv'])->assertFailed();
     }
 
+    public function test_the_command_reports_credited_accounts(): void
+    {
+        $path = $this->csv(['1,A,233240000001,a@x.test,40,2,Active']);
+        $this->artisan('users:import', ['file' => $path, '--with-balances' => true])->expectsOutputToContain('to this many accounts')->assertSuccessful();
+        $this->artisan('users:import', ['file' => $path, '--with-balances' => true])->expectsOutputToContain('already had their opening balance')->assertSuccessful();
+        $this->assertSame(42, User::first()->credits);
+    }
+
     public function test_the_command_balance_flag_is_passed_through(): void
     {
         $path = $this->csv(['1,A,233240000001,a@x.test,40,2,Active']);
         $this->artisan('users:import', ['file' => $path, '--with-balances' => true])->assertSuccessful();
         $this->assertSame(42, User::first()->credits);
+    }
+
+    public function test_a_person_listed_twice_is_credited_once_when_their_account_already_exists(): void
+    {
+        $rows = ['1,Mark,233540459669,m@x.test,10,5,Active', '2,Mark Yaw,233540459669,m@x.test,0,5,Active', '3,Ama,233240000001,a@x.test,7,0,Active'];
+        $this->importRows($rows); // accounts exist, no balances yet
+
+        $dry = $this->importRows($rows, ['with_balances' => true, 'dry_run' => true]);
+        $real = $this->importRows($rows, ['with_balances' => true]);
+
+        $this->assertSame([22, 2, 5, 1], [$real['credits_granted'], $real['accounts_credited'], $real['duplicate_balance_ignored'], $real['same_account_twice']]);
+        $this->assertSame([$real['credits_granted'], $real['accounts_credited']], [$dry['credits_granted'], $dry['accounts_credited']], 'the dry run predicts the real run exactly');
+        $this->assertSame(15, User::where('email', 'm@x.test')->value('credits'));
     }
 }

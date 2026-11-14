@@ -39,7 +39,10 @@ class ImportUsers extends Command
             ['Same account listed twice (skipped)', $r['same_account_twice']],
             ['Shared email skipped', $r['skipped_shared_email']],
             ['Invalid (no name or bad email)', $r['invalid']],
-            ['Credits granted', $r['credits_granted']],
+            ['Credits granted' . ($r['dry_run'] ? ' (would be)' : ''), $r['credits_granted']],
+            ['  to this many accounts', $r['accounts_credited']],
+            ['  accounts that already had their opening balance', $r['already_carried_over']],
+            ['  balance of duplicate listings (not added)', $r['duplicate_balance_ignored']],
         ]);
 
         if ($r['email_variants']) {
