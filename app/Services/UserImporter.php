@@ -145,7 +145,7 @@ class UserImporter
     }
 
     /** Plus-address for a shared email: name+233244000000@domain. Null when it can't be built. */
-    private function variant(string $email, string $phone): ?string
+    public function variant(string $email, string $phone): ?string
     {
         // The full international number (233244000000), however it was typed (0244…, 00233244…).
         $digits = \App\Support\Phone::normalize($phone) ?? preg_replace('/\D/', '', $phone);
@@ -156,7 +156,7 @@ class UserImporter
         return Str::before($email, '@') . '+' . $digits . '@' . Str::after($email, '@');
     }
 
-    private function digits(?string $phone): string
+    public function digits(?string $phone): string
     {
         $d = preg_replace('/\D/', '', (string) $phone);
 

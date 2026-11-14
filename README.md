@@ -28,6 +28,15 @@ php artisan test
 ```
 Owner login: `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env` (default `admin@bulksms.test` / `ChangeMe123!`). Change it under *Profile*.
 
+## Moving customers over from the old platform
+All of these read a file or an API, change nothing on the old platform, and are safe to run again (`--dry-run` first).
+```bash
+php artisan users:import users.csv [--with-balances]        # accounts (+ one-time opening balance in credits)
+php artisan senders:import --owners=owners.csv               # sender IDs from BMS, linked to their customers
+php artisan contacts:import-pastech <folder-of-json>         # each customer's contacts and groups
+```
+Files with personal data belong in `storage/app/private/imports/` (git-ignored); never commit them.
+
 ## Going live
 1. `.env`: set `MNOTIFY_API_KEY`, `SPESO_API_KEY`, `SPESO_WEBHOOK_SECRET`, and **`APP_URL` to your public https address**
    (Speso must be able to reach `APP_URL/api/webhooks/speso`).
