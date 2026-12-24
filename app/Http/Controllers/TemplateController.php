@@ -3,13 +3,21 @@
 namespace App\Http\Controllers;
 
 use App\Models\SmsTemplate;
+use App\Support\SmsLibrary;
 use Illuminate\Http\Request;
 
 class TemplateController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        return view('templates.index', ['templates' => SmsTemplate::orderBy('title')->get()]);
+        $library = SmsLibrary::categories($request->user()->isAdmin());
+        $tab = $request->query('tab');
+
+        return view('templates.index', [
+            'templates' => SmsTemplate::orderBy('title')->get(),
+            'library' => $library,
+            'tab' => is_string($tab) && isset($library[$tab]) ? $tab : null,
+        ]);
     }
 
     private function rules(): array

@@ -24,6 +24,27 @@
             <div class="card">
                 <div class="card-title"><span class="step">1. Audience</span><a class="small" href="{{ route('groups.index') }}">Manage groups</a></div>
 
+                @if ($customerOptions)
+                    <div class="field">
+                        <label for="customers">Your portal customers</label>
+                        <select id="customers" name="customers">
+                            <option value="">{{ $selectedCustomers->isNotEmpty() ? 'Only the customers selected below' : 'Do not include' }}</option>
+                            @foreach ($customerOptions as $key => $o)
+                                <option value="{{ $key }}" @selected(old('customers', $preselectCustomers) === $key)>{{ $o['label'] }} ({{ number_format($o['count']) }})</option>
+                            @endforeach
+                        </select>
+                        @if ($selectedCustomers->isNotEmpty())
+                            <div class="picked">
+                                @foreach ($selectedCustomers as $c)
+                                    <label><input type="checkbox" name="customer_ids[]" value="{{ $c->id }}" checked> {{ $c->name }}</label>
+                                @endforeach
+                            </div>
+                        @endif
+                        <div class="hint">People with an account on this portal. Deactivated accounts are left out. To pick by name, tick them on the <a href="{{ route('admin.users.index') }}">Users page</a>.</div>
+                        @error('customers')<div class="error">{{ $message }}</div>@enderror
+                    </div>
+                @endif
+
                 @if ($groups->isEmpty())
                     <p class="muted" style="margin-bottom:14px">No groups yet. <a href="{{ route('contacts.import') }}">Import contacts</a>, or just enter numbers below.</p>
                 @else
@@ -65,20 +86,24 @@
             <div class="card">
                 <div class="card-title">
                     <span class="step">3. Compose message</span>
-                    @if ($templates->isNotEmpty())
-                        <select data-template-for="message" style="width:auto;padding:6px 10px">
-                            <option value="">Use a template…</option>
-                            @foreach ($templates as $t)<option data-body="{{ $t->body }}">{{ $t->title }}</option>@endforeach
-                        </select>
-                    @endif
+                    <select data-template-for="message" aria-label="Use a template" style="width:auto;max-width:100%;padding:6px 10px">
+                        <option value="">Use a template…</option>
+                        @if ($templates->isNotEmpty())
+                            <optgroup label="My templates">@foreach ($templates as $t)<option data-body="{{ $t->body }}">{{ $t->title }}</option>@endforeach</optgroup>
+                        @endif
+                        @foreach ($library as $cat)
+                            <optgroup label="{{ $cat['label'] }}">@foreach ($cat['items'] as $t)<option data-body="{{ $t['body'] }}">{{ $t['title'] }}</option>@endforeach</optgroup>
+                        @endforeach
+                    </select>
                 </div>
                 <div class="field">
                     <label for="message">Message</label>
-                    <textarea id="message" name="message" data-counter="counter" placeholder="Type your broadcast message…" required>{{ old('message') }}</textarea>
+                    <textarea id="message" name="message" data-counter="counter" placeholder="Type your broadcast message…" required>{{ old('message', $preselectMessage) }}</textarea>
+                    <div id="blanksNote" class="hint" style="color:var(--warn);font-weight:600" role="status"></div>
                     @error('message')<div class="error">{{ $message }}</div>@enderror
                     <div class="chips">
                         <span class="muted small" style="align-self:center">Personalise:</span>
-                        @foreach (['{name}', '{first_name}', '{phone}', '{custom1}', '{custom2}'] as $p)
+                        @foreach (['{name}', '{first_name}', '{phone}', '{custom1}', '{custom2}', ...($customerOptions ? ['{credits}'] : [])] as $p)
                             <button type="button" data-insert="{{ $p }}" data-target="message">{{ $p }}</button>
                         @endforeach
                     </div>
@@ -147,6 +172,8 @@
         const fd = new FormData();
         fd.append('message', msg.value);
         fd.append('numbers', numbers.value);
+        if (form.elements.customers) fd.append('customers', form.elements.customers.value);
+        form.querySelectorAll('input[name="customer_ids[]"]:checked').forEach((c) => fd.append('customer_ids[]', c.value));
         form.querySelectorAll('input[name="group_ids[]"]:checked').forEach((c) => fd.append('group_ids[]', c.value));
         return fd;
     }
@@ -180,6 +207,21 @@
         document.getElementById('sendLabel').textContent = sched ? 'Schedule Message' : 'Send Message';
         document.getElementById('sendBtn').disabled = last.recipients === 0;
     }
+
+    // Ready-made messages: [BUSINESS] is the chosen sender ID, the other [BLANKS] are for the sender to complete.
+    const blanks = new RegExp('\\[(' + @json(\App\Support\SmsLibrary::BLANKS).join('|') + ')\\]', 'g');
+    const sender = document.getElementById('sender_id');
+    function fillBlanks() {
+        if (sender.value && msg.value.includes('[BUSINESS]')) {
+            msg.value = msg.value.replaceAll('[BUSINESS]', sender.value);
+            msg.updateCounter && msg.updateCounter();
+        }
+        const left = [...new Set(msg.value.match(blanks) || [])];
+        document.getElementById('blanksNote').textContent = left.length ? 'Fill in ' + left.join(', ') + ' before sending.' : '';
+    }
+    msg.addEventListener('input', fillBlanks);
+    sender.addEventListener('change', fillBlanks);
+    fillBlanks();
 
     function queue() { clearTimeout(timer); timer = setTimeout(refresh, 350); }
     msg.addEventListener('input', queue);

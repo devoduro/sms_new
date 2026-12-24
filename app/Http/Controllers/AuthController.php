@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\Wallet;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
 {
@@ -17,15 +18,20 @@ class AuthController extends Controller
 
     public function login(Request $request)
     {
-        $credentials = $request->validate(['email' => ['required', 'email'], 'password' => ['required']]);
+        // The "email" field takes an email address or a phone number.
+        $data = $request->validate(['email' => ['required', 'string', 'max:255'], 'password' => ['required']]);
 
-        if (!Auth::attempt($credentials + ['is_active' => true], $request->boolean('remember'))) {
-            $inactive = User::where('email', $credentials['email'])->where('is_active', false)->exists();
+        $matches = User::findByLogin($data['email']);
+        $user = $matches->first(fn (User $u) => $u->is_active && Hash::check($data['password'], $u->password));
+
+        if (!$user) {
+            $inactive = $matches->contains(fn (User $u) => !$u->is_active && Hash::check($data['password'], $u->password));
 
             return back()->withInput($request->only('email'))->withErrors([
                 'email' => $inactive ? 'This account has been deactivated. Please contact support.' : 'These credentials do not match our records.',
             ]);
         }
+        Auth::login($user, $request->boolean('remember'));
 
         $request->session()->regenerate();
 

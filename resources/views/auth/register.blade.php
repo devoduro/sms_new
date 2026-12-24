@@ -4,22 +4,17 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Create account · {{ config('app.name') }}</title>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap">
+    @include('partials.fonts')
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="{{ asset('css/app.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/app.css') }}?v={{ filemtime(public_path('css/app.css')) }}">
 </head>
 <body>
 <div class="auth">
-    <section class="auth-art">
-        <div class="brand-badge" style="background:#fff;color:var(--navy)"><i class="bi bi-chat-dots-fill"></i></div>
-        <h1>Start sending bulk SMS in minutes.</h1>
-        <ul>
-            <li><i class="bi bi-check2-circle"></i> Create your account, buy credits with Mobile Money</li>
-            <li><i class="bi bi-check2-circle"></i> Credits are added the moment your payment is confirmed</li>
-            <li><i class="bi bi-check2-circle"></i> Your own contacts, groups, templates and reports</li>
-            @if ($bonus > 0)<li><i class="bi bi-gift"></i> Free {{ number_format($bonus) }} welcome credits when you sign up</li>@endif
-        </ul>
-    </section>
+    @include('partials.auth-art', [
+        'title' => 'Start sending bulk SMS', 'highlight' => 'In Minutes',
+        'lead' => 'Create your account and buy credits with Mobile Money. Credits are added the moment your payment is confirmed.',
+        'points' => ['bi-shield-check' => 'Your own contacts and reports', 'bi-phone' => 'Mobile Money accepted'] + ($bonus > 0 ? ['bi-gift' => 'Free ' . number_format($bonus) . ' welcome credits when you sign up'] : []),
+    ])
     <section class="auth-form">
         <form class="box" method="post" action="{{ route('register') }}" data-once>
             @csrf
@@ -33,6 +28,7 @@
             <div class="field"><label for="password_confirmation">Confirm password</label><input id="password_confirmation" type="password" name="password_confirmation" required autocomplete="new-password"></div>
             <button class="btn primary lg" style="width:100%" type="submit">Create account</button>
         </form>
+        @include('partials.auth-trust')
     </section>
 </div>
 <script src="{{ asset('js/app.js') }}"></script>

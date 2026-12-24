@@ -38,6 +38,19 @@
                 <input id="signup_bonus" type="number" name="signup_bonus" min="0" max="10000" value="{{ old('signup_bonus', $signupBonus) }}">
                 <div class="hint">0 means none. Each is a real credit you pay mNotify for.</div>
             </div>
+            <div class="card-title" style="margin-top:24px"><span class="step">Sender ID approvals</span></div>
+            <div class="field" style="max-width:260px">
+                <label for="admin_alert_phone">Your phone for alerts</label>
+                <input id="admin_alert_phone" type="text" name="admin_alert_phone" maxlength="20" value="{{ old('admin_alert_phone', $adminAlertPhone) }}" placeholder="024 000 0000">
+                <div class="hint">You get an SMS here whenever a customer asks for a sender ID, with a link to approve or decline it.</div>
+                @error('admin_alert_phone')<div class="error">{{ $message }}</div>@enderror
+            </div>
+            <div class="card-title" style="margin-top:24px"><span class="step">Top-ups</span></div>
+            <div class="field" style="max-width:260px">
+                <label for="topup_rate">Price per credit (GHS)</label>
+                <input id="topup_rate" type="number" name="topup_rate" min="0.001" max="10" step="0.001" value="{{ old('topup_rate', $topupRate) }}">
+                <div class="hint">Used when customers top up a custom amount.</div>
+            </div>
             <button class="btn primary" type="submit">Save settings</button>
         </form>
 

@@ -54,6 +54,11 @@ class NewCustomerJourneyTest extends TestCase
         $this->get('/send')->assertSee('You need an approved sender ID');
         $this->post('/sender-ids/' . SenderId::first()->id . '/refresh')->assertRedirect();
         $this->assertSame('approved', SenderId::first()->fresh()->status);
+        // mNotify is happy, but the portal owner has not signed it off yet
+        $this->assertFalse((bool) SenderId::first()->is_default);
+        $this->get('/send')->assertSee('You need an approved sender ID');
+        $this->actingAs($this->makeAdmin())->post('/admin/sender-ids/' . SenderId::first()->id . '/approve')->assertRedirect();
+        $this->actingAs($me);
         $this->assertTrue((bool) SenderId::first()->is_default);
 
         // 5. With no credits the send is refused and nothing is created

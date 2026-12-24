@@ -35,7 +35,7 @@ class AppServiceProvider extends ServiceProvider
                     'balance' => $user?->isAdmin() && $client->hasKey() ? $client->balance() : null,
                     'sandbox' => $client->isSandbox(),
                     'scheduledCount' => $user && Schema::hasTable('campaigns') ? Campaign::where('status', 'scheduled')->count() : 0,
-                    'pendingSenders' => $user && Schema::hasTable('sender_ids') ? SenderId::where('status', 'pending')->where('user_id', $user->id)->count() : 0,
+                    'pendingSenders' => $user && Schema::hasTable('sender_ids') ? ($user->isAdmin() ? SenderId::awaitingReview()->count() : SenderId::where('status', 'pending')->where('user_id', $user->id)->count()) : 0,
                 ];
             })();
             $attrs->set('view.shared', $shared);

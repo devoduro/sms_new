@@ -12,6 +12,7 @@
 @section('content')
 <div class="page-head">
     <div><h1>All Users</h1><p>Manage and monitor all registered users on the platform.</p></div>
+    <a class="btn primary" href="{{ route('send', ['customers' => 'all']) }}"><i class="bi bi-megaphone"></i> Message customers</a>
 </div>
 
 @if (session('temp_password'))
@@ -51,8 +52,13 @@
     @if ($users->isEmpty())
         <div class="empty"><i class="bi bi-people"></i><strong>No users found</strong>Try a different search or filter.</div>
     @else
+        <form method="get" action="{{ route('send') }}" id="messageForm" data-bulkbar class="bulkbar hidden">
+            <b><span id="bulkcount">0</span> selected</b>
+            <button type="submit" class="btn primary sm"><i class="bi bi-send"></i> Send SMS to selected</button>
+        </form>
         <div class="table-wrap"><table>
             <thead><tr>
+                <th style="width:32px"><input type="checkbox" data-check-all aria-label="Select all customers on this page"></th>
                 <th><a class="sort {{ $sort === 'name' ? 'on' : '' }}" href="{{ $sortUrl('name') }}">Name <i class="bi {{ $arrow('name') }}"></i></a></th>
                 <th><a class="sort {{ $sort === 'phone' ? 'on' : '' }}" href="{{ $sortUrl('phone') }}">Phone <i class="bi {{ $arrow('phone') }}"></i></a></th>
                 <th><a class="sort {{ $sort === 'email' ? 'on' : '' }}" href="{{ $sortUrl('email') }}">Email <i class="bi {{ $arrow('email') }}"></i></a></th>
@@ -65,6 +71,7 @@
             @foreach ($users as $u)
                 @php $isOwner = $u->isAdmin(); $isMe = $u->id === $me; @endphp
                 <tr>
+                    <td>@if (!$isOwner && $u->is_active && $u->phone)<input type="checkbox" name="ids[]" value="{{ $u->id }}" form="messageForm" aria-label="Select {{ $u->name }}">@endif</td>
                     <td><a href="{{ route('admin.users.show', $u) }}"><b>{{ $u->name }}</b></a> @if ($isOwner)<span class="tag">owner</span>@endif</td>
                     <td class="mono muted">{{ $u->phone }}</td>
                     <td class="muted">{{ $u->email }}</td>

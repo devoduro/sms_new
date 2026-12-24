@@ -9,6 +9,35 @@
   const toast = $('#toast');
   if (toast) setTimeout(() => toast.remove(), 7000);
 
+  /* ---------- live balance: every 20s while the tab is visible, and as soon as you come back to it ---------- */
+  const chip = $('#balanceChip');
+  if (chip) {
+    let busy = false;
+    let stopped = false;
+    const refresh = async () => {
+      if (busy || stopped || document.hidden) return;
+      busy = true;
+      try {
+        const r = await fetch(chip.dataset.url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+        if (r.status === 401 || r.redirected) { stopped = true; return; } // signed out
+        if (!r.ok) return;
+        const b = await r.json();
+        if (b.signature === chip.dataset.signature) return;
+        chip.dataset.signature = b.signature;
+        if ($('[data-reload-on-balance]')) { location.reload(); return; }
+        chip.innerHTML = b.chip;
+        if (b.credits !== null) $$('[data-credits]').forEach((el) => { el.textContent = b.credits; });
+      } catch (_) {
+        /* offline: try again next time */
+      } finally {
+        busy = false;
+      }
+    };
+    setInterval(refresh, 20000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+  }
+
   /* ---------- dropdown ---------- */
   document.addEventListener('click', (e) => {
     $$('.dropdown.open').forEach((d) => { if (!d.contains(e.target)) d.classList.remove('open'); });
@@ -71,7 +100,7 @@
   function syncBulk() {
     const boxes = $$('input[name="ids[]"]');
     const n = boxes.filter((b) => b.checked).length;
-    const bar = $('#bulkbar');
+    const bar = $('#bulkbar, [data-bulkbar]');
     if (bar) { bar.classList.toggle('hidden', n === 0); const c = $('#bulkcount'); if (c) c.textContent = n; }
     if (all) all.checked = n > 0 && n === boxes.length;
   }

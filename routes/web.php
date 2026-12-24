@@ -9,6 +9,7 @@ use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FileSmsController;
 use App\Http\Controllers\GroupController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SenderIdController;
@@ -21,12 +22,19 @@ Route::middleware('guest')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
     Route::get('register', [AuthController::class, 'showRegister'])->name('register');
     Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
+
+    // Forgotten password: a 6-digit code is texted to the phone number on the account.
+    Route::get('forgot-password', [PasswordResetController::class, 'showForgot'])->name('password.forgot');
+    Route::post('forgot-password', [PasswordResetController::class, 'sendCode'])->middleware('throttle:6,1');
+    Route::get('reset-password', [PasswordResetController::class, 'showReset'])->name('password.reset');
+    Route::post('reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:10,1');
 });
 Route::post('logout', [AuthController::class, 'logout'])->name('logout');
 
 Route::middleware(['auth', 'active'])->group(function () {
     Route::redirect('/', '/dashboard');
     Route::get('dashboard', DashboardController::class)->name('dashboard');
+    Route::get('balance', \App\Http\Controllers\BalanceController::class)->name('balance');
 
     // Sending
     Route::get('send', [ComposeController::class, 'create'])->name('send');
@@ -42,6 +50,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     // Credits (buy a bundle with Mobile Money)
     Route::get('credits', [BillingController::class, 'index'])->name('billing');
     Route::post('credits/buy', [BillingController::class, 'buy'])->name('billing.buy')->middleware('throttle:10,1');
+    Route::post('credits/topup', [BillingController::class, 'topup'])->name('billing.topup')->middleware('throttle:10,1');
     Route::get('orders/{order}', [BillingController::class, 'show'])->name('orders.show');
     Route::get('orders/{order}/status', [BillingController::class, 'status'])->name('orders.status');
     Route::post('orders/{order}/simulate', [BillingController::class, 'simulate'])->name('orders.simulate');
@@ -115,6 +124,8 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('import', [Admin\BmsImportController::class, 'show'])->name('import');
         Route::post('import', [Admin\BmsImportController::class, 'run'])->name('import.run');
 
+        Route::post('sender-ids/{senderId}/approve', [SenderIdController::class, 'approve'])->name('sender-ids.approve');
+        Route::post('sender-ids/{senderId}/decline', [SenderIdController::class, 'decline'])->name('sender-ids.decline');
         Route::post('sender-ids/{senderId}/share', [SenderIdController::class, 'share'])->name('sender-ids.share');
 
         Route::get('settings', [SettingController::class, 'edit'])->name('settings');

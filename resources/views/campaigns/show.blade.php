@@ -41,10 +41,10 @@
 @endif
 
 <div class="grid cols-4">
-    <div class="card stat"><div><div class="label">Recipients</div><div class="value">{{ number_format($campaign->total_recipients) }}</div></div><div class="ico"><i class="bi bi-people"></i></div></div>
-    <div class="card stat"><div><div class="label">Delivered</div><div class="value" style="color:var(--ok)">{{ number_format($campaign->delivered_count) }}</div></div><div class="ico"><i class="bi bi-check2-all"></i></div></div>
-    <div class="card stat"><div><div class="label">Failed</div><div class="value" style="color:var(--bad)">{{ number_format($campaign->failed_count) }}</div></div><div class="ico"><i class="bi bi-x-circle"></i></div></div>
-    <div class="card stat"><div><div class="label">Credits</div><div class="value">{{ number_format($campaign->total_credits) }}</div></div><div class="ico"><i class="bi bi-coin"></i></div></div>
+    <div class="card stat tile blue"><div><div class="label">Recipients</div><div class="value">{{ number_format($campaign->total_recipients) }}</div></div><div class="ico"><i class="bi bi-people"></i></div></div>
+    <div class="card stat tile green"><div><div class="label">Delivered</div><div class="value">{{ number_format($campaign->delivered_count) }}</div></div><div class="ico"><i class="bi bi-check2-all"></i></div></div>
+    <div class="card stat tile red"><div><div class="label">Failed</div><div class="value">{{ number_format($campaign->failed_count) }}</div></div><div class="ico"><i class="bi bi-x-circle"></i></div></div>
+    <div class="card stat tile purple"><div><div class="label">Credits</div><div class="value">{{ number_format($campaign->total_credits) }}</div></div><div class="ico"><i class="bi bi-coin"></i></div></div>
 </div>
 
 <div class="card" style="margin-top:18px">

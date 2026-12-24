@@ -9,7 +9,7 @@
 
 <div class="card" style="max-width:640px" id="orderCard" data-status="{{ $order->status }}">
     <div class="row" style="justify-content:space-between;margin-bottom:16px">
-        <div><div class="muted small">BUNDLE</div><b style="font-size:18px">{{ $order->bundle_name }}</b> <span class="muted">· {{ number_format($order->credits) }} credits</span></div>
+        <div><div class="muted small">{{ $order->bundle_id ? 'BUNDLE' : 'TOP-UP' }}</div><b style="font-size:18px">{{ $order->bundle_name }}</b> <span class="muted">· {{ number_format($order->credits) }} credits</span></div>
         <div class="right"><div class="muted small">AMOUNT</div><b style="font-size:18px">GHS {{ number_format($order->amount, 2) }}</b></div>
     </div>
 

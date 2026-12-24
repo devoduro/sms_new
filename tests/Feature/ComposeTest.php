@@ -189,7 +189,7 @@ class ComposeTest extends TestCase
     public function test_the_result_message_says_how_many_went_out_and_that_sandbox_sends_nothing(): void
     {
         $this->post('/send', ['sender_id' => 'ACME', 'numbers' => '0241111111 0242222222', 'message' => 'Hello'])
-            ->assertSessionHas('toast.message', 'Sent to 2 of 2 recipient(s) (sandbox: nothing was actually sent).');
+            ->assertSessionHas('toast.message', 'Sent to 2 of 2 recipient(s) (sandbox: nothing was actually sent). 2 credits used. Balance: ' . number_format(auth()->user()->fresh()->credits) . ' credits.');
     }
 
     public function test_scheduling_holds_the_campaign_takes_the_credits_and_validates_the_time(): void

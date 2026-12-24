@@ -6,7 +6,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Dashboard') · {{ config('app.name') }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap">
+    @include('partials.fonts')
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="{{ asset('css/app.css') }}?v={{ filemtime(public_path('css/app.css')) }}">
     @stack('head')
@@ -91,18 +91,8 @@
         @elseif ($isAdmin)
             <span class="chip live"><i class="bi bi-broadcast"></i> Live</span>
         @endif
-        @if ($isAdmin)
-            <a class="chip" href="{{ route('admin.settings') }}" title="Master mNotify SMS balance (you are not charged credits)">
-                <i class="bi bi-chat-dots"></i>
-                @if ($balance && $balance['ok'])
-                    SMS: {{ number_format($balance['sms']) }}@if ($balance['bonus']) <span class="muted">+{{ number_format($balance['bonus']) }}</span>@endif
-                @else
-                    SMS: —
-                @endif
-            </a>
-        @else
-            <a class="chip" href="{{ route('billing') }}" title="Your SMS credits. Click to buy more"><i class="bi bi-wallet2"></i> {{ number_format($user->credits) }} credits</a>
-        @endif
+        {{-- Keeps itself up to date: see "live balance" in js/app.js --}}
+        <div id="balanceChip" data-url="{{ route('balance') }}" data-signature="{{ \App\Http\Controllers\BalanceController::signature($user, $balance) }}">@include('partials.balance-chip')</div>
         <div class="dropdown" id="userMenu">
             <button class="avatar" type="button" onclick="this.parentNode.classList.toggle('open')">{{ $initials }}</button>
             <div class="dropdown-menu">

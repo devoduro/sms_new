@@ -5,10 +5,10 @@
 <div class="page-head"><div><h1>Orders &amp; payments</h1><p>Credit bundle purchases made through Mobile Money.</p></div></div>
 
 <div class="grid cols-4" style="margin-bottom:18px">
-    <div class="card stat"><div><div class="label">Revenue (GHS)</div><div class="value">{{ number_format($totals['revenue'], 2) }}</div></div><div class="ico"><i class="bi bi-cash-coin"></i></div></div>
-    <div class="card stat"><div><div class="label">Paid orders</div><div class="value">{{ number_format($totals['paid']) }}</div></div><div class="ico"><i class="bi bi-check2-circle"></i></div></div>
-    <div class="card stat"><div><div class="label">Credits sold</div><div class="value">{{ number_format($totals['credits']) }}</div></div><div class="ico"><i class="bi bi-box-seam"></i></div></div>
-    <div class="card stat"><div><div class="label">Awaiting payment</div><div class="value">{{ number_format($totals['open']) }}</div></div><div class="ico"><i class="bi bi-hourglass-split"></i></div></div>
+    <div class="card stat tile blue"><div><div class="label">Revenue (GHS)</div><div class="value">{{ number_format($totals['revenue'], 2) }}</div></div><div class="ico"><i class="bi bi-cash-coin"></i></div></div>
+    <div class="card stat tile green"><div><div class="label">Paid orders</div><div class="value">{{ number_format($totals['paid']) }}</div></div><div class="ico"><i class="bi bi-check2-circle"></i></div></div>
+    <div class="card stat tile orange"><div><div class="label">Credits sold</div><div class="value">{{ number_format($totals['credits']) }}</div></div><div class="ico"><i class="bi bi-box-seam"></i></div></div>
+    <div class="card stat tile purple"><div><div class="label">Awaiting payment</div><div class="value">{{ number_format($totals['open']) }}</div></div><div class="ico"><i class="bi bi-hourglass-split"></i></div></div>
 </div>
 
 <div class="card">

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\SenderId;
 use App\Services\MNotifyClient;
+use App\Services\SenderReviewNotifier;
 use App\Services\SenderVerifier;
 use Illuminate\Http\Request;
 
@@ -16,7 +17,12 @@ class SenderIdController extends Controller
             ->when(!$user->isAdmin(), fn ($q) => $q->visibleTo($user))
             ->orderByDesc('is_shared')->orderByDesc('is_default')->orderBy('name')->get();
 
-        return view('sender-ids.index', ['senders' => $senders, 'isAdmin' => $user->isAdmin()]);
+        return view('sender-ids.index', [
+            'senders' => $senders,
+            'isAdmin' => $user->isAdmin(),
+            'toReview' => $user->isAdmin() ? $senders->where('review_status', 'pending')->values() : collect(),
+            'alertPhone' => (bool) \App\Models\Setting::get('admin_alert_phone'),
+        ]);
     }
 
     private function own(Request $request, SenderId $sender): SenderId
@@ -26,7 +32,7 @@ class SenderIdController extends Controller
         return $sender;
     }
 
-    public function store(Request $request, MNotifyClient $client, SenderVerifier $verifier)
+    public function store(Request $request, MNotifyClient $client, SenderVerifier $verifier, SenderReviewNotifier $notifier)
     {
         $user = $request->user();
         // "Already registered" is an owner-only shortcut; for everyone else it is simply ignored (a purpose is then required).
@@ -57,12 +63,18 @@ class SenderIdController extends Controller
             if (!$res['ok']) {
                 return back()->withInput()->withErrors(['name' => $res['error']]);
             }
-            $sender = SenderId::create(['user_id' => $user->id, 'name' => $data['name'], 'purpose' => $data['purpose'] ?? null, 'status' => 'pending']);
+            // A customer's request waits for the owner's sign-off; the owner's own are trusted.
+            $sender = SenderId::create(['user_id' => $user->id, 'name' => $data['name'], 'purpose' => $data['purpose'] ?? null, 'status' => 'pending', 'review_status' => $user->isAdmin() ? 'approved' : 'pending']);
+            if (!$user->isAdmin()) {
+                $notifier->notify($sender->setRelation('owner', $user));
+            }
             if ($client->isSandbox()) {
                 $this->flash('Sandbox: the request was simulated and nothing was sent to mNotify. Switch to Live to register for real.', 'warning');
             } else {
                 $verifier->verify($sender, true); // registered a moment ago: pick up the real status right away
-                $this->flash('Sender ID requested. mNotify usually approves within a working day. Use “Verify with mNotify” to check.');
+                $this->flash($user->isAdmin()
+                    ? 'Sender ID requested. mNotify usually approves within a working day. Use “Verify with mNotify” to check.'
+                    : 'Sender ID submitted. The administrator has been alerted and must approve it before you can send with it.');
             }
         }
 
@@ -130,6 +142,27 @@ class SenderIdController extends Controller
         abort_unless($senderId->status === 'approved', 422);
         $senderId->update(['is_shared' => !$senderId->is_shared]);
         $this->flash($senderId->is_shared ? "{$senderId->name} is now available to all users." : "{$senderId->name} is no longer shared.");
+
+        return back();
+    }
+
+    /** Admin: sign off a customer's sender ID so they can send with it (once mNotify has approved it too). */
+    public function approve(SenderId $senderId)
+    {
+        $senderId->update(['review_status' => 'approved', 'reviewed_at' => now(), 'review_note' => null]);
+        SenderId::ensureDefault($senderId->user_id);
+        $this->flash("{$senderId->name} approved.");
+
+        return back();
+    }
+
+    /** Admin: turn a sender ID down (or take back an approval). It can no longer be used for sending. */
+    public function decline(Request $request, SenderId $senderId)
+    {
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:200']]);
+        $senderId->update(['review_status' => 'declined', 'reviewed_at' => now(), 'review_note' => $data['note'] ?? null, 'is_default' => false, 'is_shared' => false]);
+        SenderId::ensureDefault($senderId->user_id);
+        $this->flash("{$senderId->name} declined.");
 
         return back();
     }

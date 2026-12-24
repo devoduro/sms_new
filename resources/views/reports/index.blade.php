@@ -12,10 +12,10 @@
 </div>
 
 <div class="grid cols-4" style="margin-bottom:18px">
-    <div class="card stat"><div><div class="label">Messages</div><div class="value">{{ number_format($totals['messages']) }}</div></div><div class="ico"><i class="bi bi-chat-text"></i></div></div>
-    <div class="card stat"><div><div class="label">Delivered</div><div class="value" style="color:var(--ok)">{{ number_format($totals['delivered']) }}</div></div><div class="ico"><i class="bi bi-check2-all"></i></div></div>
-    <div class="card stat"><div><div class="label">Failed</div><div class="value" style="color:var(--bad)">{{ number_format($totals['failed']) }}</div></div><div class="ico"><i class="bi bi-x-circle"></i></div></div>
-    <div class="card stat"><div><div class="label">Credits used</div><div class="value">{{ number_format($totals['credits']) }}</div></div><div class="ico"><i class="bi bi-coin"></i></div></div>
+    <div class="card stat tile blue"><div><div class="label">Messages</div><div class="value">{{ number_format($totals['messages']) }}</div></div><div class="ico"><i class="bi bi-chat-text"></i></div></div>
+    <div class="card stat tile green"><div><div class="label">Delivered</div><div class="value">{{ number_format($totals['delivered']) }}</div></div><div class="ico"><i class="bi bi-check2-all"></i></div></div>
+    <div class="card stat tile red"><div><div class="label">Failed</div><div class="value">{{ number_format($totals['failed']) }}</div></div><div class="ico"><i class="bi bi-x-circle"></i></div></div>
+    <div class="card stat tile purple"><div><div class="label">Credits used</div><div class="value">{{ number_format($totals['credits']) }}</div></div><div class="ico"><i class="bi bi-coin"></i></div></div>
 </div>
 
 <div class="card">

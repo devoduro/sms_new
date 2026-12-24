@@ -19,32 +19,63 @@ class SenderId extends Model
         'approved' => 'Approved', 'pending' => 'Pending', 'on_hold' => 'On hold', 'rejected' => 'Declined', 'not_found' => 'Not found at mNotify',
     ];
 
+    public const REVIEW_STATUSES = ['pending', 'approved', 'declined'];
+
     public const STATUS_CLASSES = [
         'approved' => 'ok', 'pending' => 'warn', 'on_hold' => 'warn', 'rejected' => 'bad', 'not_found' => 'bad',
     ];
 
-    protected $fillable = ['user_id', 'name', 'purpose', 'status', 'is_default', 'is_shared', 'last_checked_at'];
+    protected $fillable = ['user_id', 'name', 'purpose', 'status', 'review_status', 'reviewed_at', 'review_note', 'is_default', 'is_shared', 'last_checked_at'];
 
-    protected $casts = ['is_default' => 'boolean', 'is_shared' => 'boolean', 'last_checked_at' => 'datetime'];
+    protected $casts = ['is_default' => 'boolean', 'is_shared' => 'boolean', 'last_checked_at' => 'datetime', 'reviewed_at' => 'datetime'];
 
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
     }
 
+    /** The portal owner's review comes first: until they approve it, mNotify's status is beside the point. */
     public function getStatusLabelAttribute(): string
     {
+        if ($this->review_status === 'pending') {
+            return 'Awaiting admin approval';
+        }
+        if ($this->review_status === 'declined') {
+            return 'Declined by admin';
+        }
+
         return self::STATUS_LABELS[$this->status] ?? ucfirst(str_replace('_', ' ', (string) $this->status));
     }
 
     public function getStatusClassAttribute(): string
     {
+        if ($this->review_status === 'pending') {
+            return 'warn';
+        }
+        if ($this->review_status === 'declined') {
+            return 'bad';
+        }
+
         return self::STATUS_CLASSES[$this->status] ?? 'muted';
     }
 
+    /** Usable for sending: approved at mNotify and signed off by the portal owner. */
     public function scopeApproved(Builder $q): Builder
     {
-        return $q->where('status', 'approved');
+        return $q->where('status', 'approved')->where('review_status', 'approved');
+    }
+
+    /** Name of a sender ID that can carry the app's own alerts and codes (the owner's first, else any usable one). */
+    public static function systemSender(): ?string
+    {
+        return static::approved()
+            ->orderByRaw('user_id in (select id from users where role = ?) desc', [User::ROLE_ADMIN])
+            ->orderBy('id')->value('name');
+    }
+
+    public function scopeAwaitingReview(Builder $q): Builder
+    {
+        return $q->where('review_status', 'pending');
     }
 
     /** Sender IDs this user created, plus the shared ones. */

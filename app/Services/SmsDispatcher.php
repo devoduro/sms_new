@@ -214,14 +214,30 @@ class SmsDispatcher
 
     /**
      * Resolve recipients: contacts from groups, individual contacts and pasted numbers, de-duplicated by phone.
+     * $people are extra recipients with their own placeholders (the owner's portal customers); opt-outs in Contacts still apply.
      *
+     * @param  array<int, array{phone: string, name: ?string, placeholders: array}>  $people
      * @return array{rows: Collection, invalid: string[], opted_out: int, duplicates: int}
      */
-    public function resolveRecipients(string $template, array $groupIds, array $contactIds, string $numbers): array
+    public function resolveRecipients(string $template, array $groupIds, array $contactIds, string $numbers, array $people = []): array
     {
         $byPhone = collect();
         $optedOut = []; // phone => true, so one person reached two ways is counted once
         $duplicates = 0;
+        $invalid = [];
+
+        $blocked = $people ? Contact::where('is_opted_out', true)->pluck('phone')->flip() : collect();
+        foreach ($people as $p) {
+            if (!Phone::normalize($p['phone'])) {
+                $invalid[] = $p['phone'];
+            } elseif ($blocked->has($p['phone'])) {
+                $optedOut[$p['phone']] = true;
+            } elseif ($byPhone->has($p['phone'])) {
+                $duplicates++;
+            } else {
+                $byPhone[$p['phone']] = ['phone' => $p['phone'], 'name' => $p['name'], 'contact_id' => null, 'body' => Sms::render($template, $p['placeholders'])];
+            }
+        }
 
         $contacts = Contact::query()
             ->where(function ($q) use ($groupIds, $contactIds) {
@@ -240,6 +256,10 @@ class SmsDispatcher
                     $optedOut[$c->phone] = true;
                     continue;
                 }
+                if ($byPhone->has($c->phone)) {
+                    $duplicates++;
+                    continue;
+                }
                 $byPhone[$c->phone] = [
                     'phone' => $c->phone, 'name' => $c->name, 'contact_id' => $c->id,
                     'body' => Sms::render($template, $c->placeholders()),
@@ -247,7 +267,6 @@ class SmsDispatcher
             }
         }
 
-        $invalid = [];
         foreach (preg_split('/[\s,;]+/', trim($numbers), -1, PREG_SPLIT_NO_EMPTY) as $raw) {
             $phone = Phone::normalize($raw);
             if (!$phone) {

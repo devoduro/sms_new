@@ -22,6 +22,8 @@ class SettingController extends Controller
             'schedulerLast' => Cache::get('scheduler.last_run'),
             'registrationOpen' => Setting::get('registration_open', '1') === '1',
             'signupBonus' => (int) Setting::get('signup_bonus', 0),
+            'adminAlertPhone' => Setting::get('admin_alert_phone'),
+            'topupRate' => app(\App\Services\OrderService::class)->topupRate(),
             'spesoConfigured' => $speso->configured(),
             'spesoSecret' => (bool) config('services.speso.webhook_secret'),
             'webhookUrl' => url('/api/webhooks/speso'),
@@ -37,6 +39,8 @@ class SettingController extends Controller
             'sandbox_mode' => ['required', 'in:0,1'],
             'registration_open' => ['nullable', 'boolean'],
             'signup_bonus' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'topup_rate' => ['nullable', 'numeric', 'min:0.001', 'max:10'],
+            'admin_alert_phone' => ['nullable', 'string', 'max:20', function ($a, $v, $fail) { if (filled($v) && !\App\Support\Phone::normalize($v)) { $fail('Enter a valid phone number.'); } }],
         ]);
 
         if ($request->boolean('clear_key')) {
@@ -46,7 +50,11 @@ class SettingController extends Controller
         }
         Setting::put('sandbox_mode', $data['sandbox_mode']);
         Setting::put('registration_open', $request->boolean('registration_open') ? '1' : '0');
+        Setting::put('admin_alert_phone', filled($data['admin_alert_phone'] ?? null) ? \App\Support\Phone::normalize($data['admin_alert_phone']) : null);
         Setting::put('signup_bonus', (string) ($data['signup_bonus'] ?? 0));
+        if (filled($data['topup_rate'] ?? null)) {
+            Setting::put('topup_rate', (string) $data['topup_rate']);
+        }
         Cache::forget('mnotify.balance');
 
         // Going live: sender IDs saved while testing may never have existed at mNotify, so check them all now.

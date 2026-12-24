@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Bundle;
 use App\Models\Order;
+use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -15,18 +16,51 @@ class OrderService
     {
     }
 
+    public const TOPUP_MIN = 1;
+    public const TOPUP_MAX = 5000;
+    public const DEFAULT_TOPUP_RATE = 0.06;
+
+    /** GHS charged per SMS credit on custom top-ups (owner setting). */
+    public function topupRate(): float
+    {
+        $rate = (float) Setting::get('topup_rate', self::DEFAULT_TOPUP_RATE);
+
+        return $rate > 0 ? $rate : self::DEFAULT_TOPUP_RATE;
+    }
+
+    /** Whole credits a GHS amount buys at the top-up rate (never rounds up). */
+    public function creditsFor(float $amount): int
+    {
+        return (int) floor(round($amount, 2) / $this->topupRate() + 1e-9);
+    }
+
     /** Create the order and send the MoMo prompt (or simulate it in sandbox mode). */
     public function start(User $user, Bundle $bundle, string $mobile, string $network): Order
+    {
+        return $this->place($user, $bundle->name, $bundle->credits, (float) $bundle->price, $mobile, $network, $bundle->id, "{$bundle->name} SMS bundle");
+    }
+
+    /** Pay any GHS amount by Mobile Money; the credits land in the user's main balance once Speso confirms. */
+    public function startTopUp(User $user, float $amount, string $mobile, string $network): Order
+    {
+        $amount = round($amount, 2);
+        $credits = $this->creditsFor($amount);
+        abort_if($credits < 1, 422, 'Amount is too small to buy any credits.');
+
+        return $this->place($user, 'Top-up GHS ' . number_format($amount, 2), $credits, $amount, $mobile, $network, null, 'SMS credit top-up');
+    }
+
+    private function place(User $user, string $name, int $credits, float $amount, string $mobile, string $network, ?int $bundleId, string $description): Order
     {
         $sandbox = $this->mnotify->isSandbox();
 
         $order = Order::create([
             'order_ref' => Order::newRef(),
             'user_id' => $user->id,
-            'bundle_id' => $bundle->id,
-            'bundle_name' => $bundle->name,
-            'credits' => $bundle->credits,
-            'amount' => $bundle->price,
+            'bundle_id' => $bundleId,
+            'bundle_name' => $name,
+            'credits' => $credits,
+            'amount' => $amount,
             'mobile' => $mobile,
             'network' => $network,
             'status' => 'pending',
@@ -39,7 +73,7 @@ class OrderService
             return $order;
         }
 
-        $res = $this->speso->collect($order, "{$bundle->name} SMS bundle");
+        $res = $this->speso->collect($order, $description);
         $order->update($res['ok']
             ? ['status' => 'processing', 'speso_reference' => $res['reference']]
             : ['status' => 'failed', 'failure_reason' => $res['message']]);
@@ -101,7 +135,7 @@ class OrderService
             }
             $locked->fill(['status' => 'completed', 'failure_reason' => null, 'paid_at' => now(), 'credited_at' => now()])->save();
             $user = User::findOrFail($locked->user_id);
-            $this->wallet->credit($user, $locked->credits, 'purchase', "{$locked->bundle_name} bundle" . ($locked->is_test ? ' (test payment)' : ''), $locked->order_ref);
+            $this->wallet->credit($user, $locked->credits, 'purchase', (str_starts_with($locked->bundle_name, 'Top-up') ? $locked->bundle_name : "{$locked->bundle_name} bundle") . ($locked->is_test ? ' (test payment)' : ''), $locked->order_ref);
 
             return $locked;
         });

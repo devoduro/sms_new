@@ -75,6 +75,12 @@ class SenderVerifier
      */
     public function problem(SenderId $sender): ?string
     {
+        if ($sender->review_status === 'pending') {
+            return "Sender ID “{$sender->name}” is waiting for the administrator's approval.";
+        }
+        if ($sender->review_status === 'declined') {
+            return "Sender ID “{$sender->name}” was declined by the administrator.";
+        }
         if ($this->client->isSandbox()) {
             return null; // nothing is sent in sandbox mode
         }

@@ -46,6 +46,14 @@ class MNotifyClient
         return rtrim(config('services.mnotify.base_url'), '/') . '/' . ltrim($path, '/') . '?key=' . urlencode((string) $this->apiKey());
     }
 
+    /** Connection errors quote the URL, and the URL carries the API key: never let it reach a screen or a log. */
+    private function redact(string $message): string
+    {
+        $key = (string) $this->apiKey();
+
+        return $key === '' ? $message : str_replace([$key, urlencode($key)], '***', $message);
+    }
+
     /** @return array{ok: bool, sms: ?int, bonus: ?int, error: ?string} */
     public function balance(bool $fresh = false): array
     {
@@ -56,19 +64,30 @@ class MNotifyClient
             Cache::forget('mnotify.balance');
         }
 
-        return Cache::remember('mnotify.balance', 60, function () {
-            try {
-                $r = Http::timeout(20)->acceptJson()->get($this->url('balance/sms'));
-                $j = $r->json() ?? [];
-                if (($j['status'] ?? '') === 'success') {
-                    return ['ok' => true, 'sms' => (int) ($j['balance'] ?? 0), 'bonus' => (int) ($j['bonus'] ?? 0), 'error' => null];
-                }
+        if ($cached = Cache::get('mnotify.balance')) {
+            return $cached;
+        }
+        $balance = $this->fetchBalance();
+        // A failure is only remembered briefly, so a fixed key or IP shows up almost at once.
+        Cache::put('mnotify.balance', $balance, $balance['ok'] ? 60 : 10);
 
-                return ['ok' => false, 'sms' => null, 'bonus' => null, 'error' => $j['message'] ?? $j['error'] ?? "mNotify replied HTTP {$r->status()}"];
-            } catch (Throwable $e) {
-                return ['ok' => false, 'sms' => null, 'bonus' => null, 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
+        return $balance;
+    }
+
+    /** @return array{ok: bool, sms: ?int, bonus: ?int, error: ?string} */
+    private function fetchBalance(): array
+    {
+        try {
+            $r = Http::timeout(20)->acceptJson()->get($this->url('balance/sms'));
+            $j = $r->json() ?? [];
+            if (($j['status'] ?? '') === 'success') {
+                return ['ok' => true, 'sms' => (int) ($j['balance'] ?? 0), 'bonus' => (int) ($j['bonus'] ?? 0), 'error' => null];
             }
-        });
+
+            return ['ok' => false, 'sms' => null, 'bonus' => null, 'error' => $j['message'] ?? $j['error'] ?? "mNotify replied HTTP {$r->status()}"];
+        } catch (Throwable $e) {
+            return ['ok' => false, 'sms' => null, 'bonus' => null, 'error' => 'Could not reach mNotify: ' . $this->redact($e->getMessage())];
+        }
     }
 
     /**
@@ -113,7 +132,7 @@ class MNotifyClient
         if (!$response instanceof Response) {
             $msg = $response instanceof ConnectionException ? $response->getMessage() : 'no response';
 
-            return ['ok' => false, 'ref' => null, 'accepted' => null, 'error' => 'Could not reach mNotify: ' . Str::limit($msg, 120)];
+            return ['ok' => false, 'ref' => null, 'accepted' => null, 'error' => 'Could not reach mNotify: ' . Str::limit($this->redact($msg), 120)];
         }
 
         $j = $response->json() ?? [];
@@ -164,7 +183,7 @@ class MNotifyClient
 
             return ['ok' => false, 'error' => $j['message'] ?? $j['error'] ?? "mNotify replied HTTP {$r->status()}"];
         } catch (Throwable $e) {
-            return ['ok' => false, 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
+            return ['ok' => false, 'error' => 'Could not reach mNotify: ' . $this->redact($e->getMessage())];
         }
     }
 
@@ -208,7 +227,7 @@ class MNotifyClient
 
             return ['ok' => false, 'status' => null, 'error' => $message ?: "mNotify replied HTTP {$r->status()}"];
         } catch (Throwable $e) {
-            return ['ok' => false, 'status' => null, 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
+            return ['ok' => false, 'status' => null, 'error' => 'Could not reach mNotify: ' . $this->redact($e->getMessage())];
         }
     }
 
@@ -344,7 +363,7 @@ class MNotifyClient
 
             return ['ok' => true, 'statuses' => $out, 'error' => null];
         } catch (Throwable $e) {
-            return ['ok' => false, 'statuses' => [], 'error' => 'Could not reach mNotify: ' . $e->getMessage()];
+            return ['ok' => false, 'statuses' => [], 'error' => 'Could not reach mNotify: ' . $this->redact($e->getMessage())];
         }
     }
 }

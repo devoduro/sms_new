@@ -15,7 +15,7 @@ use Illuminate\Validation\Rule;
 /** Users buy SMS credit bundles with Mobile Money. */
 class BillingController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, OrderService $orders)
     {
         $user = $request->user();
 
@@ -25,6 +25,9 @@ class BillingController extends Controller
             'transactions' => CreditTransaction::where('user_id', $user->id)->latest('id')->paginate(10),
             'networks' => SpesoClient::NETWORKS,
             'defaultMobile' => $user->phone,
+            'topupRate' => $orders->topupRate(),
+            'topupMin' => OrderService::TOPUP_MIN,
+            'topupMax' => OrderService::TOPUP_MAX,
         ]);
     }
 
@@ -44,6 +47,33 @@ class BillingController extends Controller
         }
 
         $order = $orders->start($request->user(), Bundle::findOrFail($data['bundle_id']), $data['mobile'], $data['network']);
+
+        if ($order->status === 'failed') {
+            $this->flash($order->failure_reason ?: 'The payment could not be started.', 'error');
+        }
+
+        return redirect()->route('orders.show', $order);
+    }
+
+    public function topup(Request $request, OrderService $orders, MNotifyClient $mnotify, SpesoClient $speso)
+    {
+        $data = $request->validate([
+            'amount' => ['required', 'numeric', 'min:' . OrderService::TOPUP_MIN, 'max:' . OrderService::TOPUP_MAX, 'regex:/^\d+(\.\d{1,2})?$/'],
+            'mobile' => ['required', 'string', 'max:20'],
+            'network' => ['required', Rule::in(array_keys(SpesoClient::NETWORKS))],
+        ], ['amount.regex' => 'Enter the amount in GHS with at most 2 decimal places.']);
+
+        if (!Phone::normalize($data['mobile']) || !str_starts_with(Phone::normalize($data['mobile']), '233')) {
+            return back()->withInput()->withErrors(['mobile' => 'Enter the Ghana Mobile Money number to pay from, e.g. 0244123456.']);
+        }
+        if (!$mnotify->isSandbox() && !$speso->configured()) {
+            return back()->withErrors(['amount' => 'Payments are not set up yet. Please contact support.']);
+        }
+        if ($orders->creditsFor((float) $data['amount']) < 1) {
+            return back()->withInput()->withErrors(['amount' => 'That amount is too small to buy any credits.']);
+        }
+
+        $order = $orders->startTopUp($request->user(), (float) $data['amount'], $data['mobile'], $data['network']);
 
         if ($order->status === 'failed') {
             $this->flash($order->failure_reason ?: 'The payment could not be started.', 'error');

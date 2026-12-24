@@ -157,7 +157,7 @@ class FileSmsController extends Controller
         $extra = $skipped ? " {$skipped} row(s) skipped (invalid number or empty message)." : '';
 
         if ($scheduleAt) {
-            $this->flash("Scheduled for {$scheduleAt->format('d M Y, H:i')} to {$rows->count()} recipient(s)." . $extra);
+            $this->flash("Scheduled for {$scheduleAt->format('d M Y, H:i')} to {$rows->count()} recipient(s)." . $extra . $this->creditNote($campaign));
 
             return redirect()->route('campaigns.show', $campaign);
         }
@@ -166,9 +166,9 @@ class FileSmsController extends Controller
         $campaign->refresh();
         $note = $client->isSandbox() ? ' (sandbox: nothing was actually sent)' : '';
         $this->flash(
-            $campaign->status === 'failed'
-                ? 'Sending failed: ' . ($campaign->error ?: 'unknown error')
-                : "Sent to {$campaign->submitted_count} of {$campaign->total_recipients} recipient(s){$note}." . $extra,
+            ($campaign->status === 'failed'
+                ? 'Sending failed: ' . rtrim($campaign->error ?: 'unknown error', '.') . '.'
+                : "Sent to {$campaign->submitted_count} of {$campaign->total_recipients} recipient(s){$note}." . $extra) . $this->creditNote($campaign),
             $campaign->status === 'completed' ? 'success' : ($campaign->status === 'failed' ? 'error' : 'warning')
         );
 
