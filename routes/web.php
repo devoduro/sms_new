@@ -116,6 +116,11 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('orders', [Admin\OrderController::class, 'index'])->name('orders.index');
         Route::post('orders/{order}/verify', [Admin\OrderController::class, 'verify'])->name('orders.verify');
 
+        // Visitors and activity log
+        Route::get('visitors', [Admin\LogController::class, 'visitors'])->name('visitors');
+        Route::get('visitors/{visitor}', [Admin\LogController::class, 'visitor'])->name('visitors.show')->whereUuid('visitor');
+        Route::get('activity', [Admin\LogController::class, 'activity'])->name('activity');
+
         Route::get('bundles', [Admin\BundleController::class, 'index'])->name('bundles.index');
         Route::post('bundles', [Admin\BundleController::class, 'store'])->name('bundles.store');
         Route::put('bundles/{bundle}', [Admin\BundleController::class, 'update'])->name('bundles.update');

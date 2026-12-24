@@ -43,6 +43,8 @@
             ['admin.users.index', 'Users', 'bi-people', 'admin/users*'],
             ['admin.orders.index', 'Orders & Payments', 'bi-receipt', 'admin/orders*'],
             ['admin.bundles.index', 'Credit Bundles', 'bi-box-seam', 'admin/bundles*'],
+            ['admin.visitors', 'Visitors', 'bi-eye', 'admin/visitors*'],
+            ['admin.activity', 'Activity Log', 'bi-journal-text', 'admin/activity'],
             ['admin.import', 'Import from BMS', 'bi-cloud-download', 'admin/import'],
             ['admin.settings', 'Settings & API', 'bi-gear', 'admin/settings'],
         ]);

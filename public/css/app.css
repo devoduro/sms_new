@@ -426,3 +426,7 @@ h1, h2, h3, h4, .brand-name, .auth-art .mark, .stat .value, .donut-center b, .se
 .library .foot { display: flex; flex-wrap: wrap; gap: 8px; }
 .picked { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; max-height: 150px; overflow-y: auto; }
 .picked label { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 11px; border-radius: 999px; background: #eef6fd; font-size: 13px; font-weight: 500; cursor: pointer; }
+
+/* Visitors page: label and count above a thin bar */
+.topline { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; margin-bottom: 3px; }
+.topline span { overflow-wrap: anywhere; }
